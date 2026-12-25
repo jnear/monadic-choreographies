@@ -112,77 +112,278 @@
 
 A choreography describes a distributed computation from a global point of
 view, as a single program in which each communication is an atomic
-interaction between two roles.  \emph{Endpoint projection} (EPP) compiles a
-choreography to a \emph{network}: one local program per role, communicating
-by message passing.  The central theorem of choreographic programming is that
-EPP is correct, meaning that a choreography and its projection behave the
-same.
+interaction between two roles. \emph{Endpoint projection} (EPP) compiles a
+choreography to a \emph{network} with one local program per role,
+communicating by message passing. The central theorem of choreographic
+programming is the correctness of EPP: a choreography and its projection
+behave the same.
 
-In most presentations the correspondence is looser than that.  One
-choreography step may correspond to several network steps, and a network may
-only be related to the projection of a choreography up to a \emph{pruning}
-relation, which discards branches that can no longer be taken, or up to the
-unfolding of procedure calls.  Each of these gaps needs its own auxiliary
-relation and lemmas about it, and the resulting proofs are hard to check.
+Many choreographic languages aim for a strong version of this theorem, in
+which the choreography and the network run in \emph{lockstep}: one
+choreography step corresponds to one network step. Lockstep has a cost,
+however. Languages with a lockstep theorem are typically less convenient or
+less expressive. For example, they may limit function calls to tail position,
+or require all roles to synchronise at each call. Languages without these
+restrictions typically have weaker theorems. Even in the lockstep languages,
+conditionals usually mean that the network matches the projection of the
+choreography only up to an auxiliary relation.
 
-This document develops five languages without such gaps.  For each of them
+This document develops five choreographic languages that avoid much of this
+trade-off. The most expressive ones support conditionals and calls that return
+values, recursion, and higher-order functions. Only the participants of a call
+take part in it. Their correspondence is also \emph{exact}. For each language,
 the relation
 \[
   \{\,(C, \projn{C}) \mid C \text{ is well-typed (and, from Chapter~\ref{ch:fun} on, well-formed)}\,\}
 \]
-is a strong bisimulation with identical labels: one choreography step
+is a strong bisimulation with identical labels. One choreography step
 corresponds to one network step with the same label, and the network reached
-is the projection of the choreography reached.  We started from this goal and
-chose the languages to meet it.  Each chapter explains its design choices by
-the proof obligations they remove, and numbers them so that later chapters
-can refer back.
+is the projection of the choreography reached, with no auxiliary relation.
 
-\paragraph{The monadic style.}
-A choreography is a sequence of actions, each binding its result, ending in a
-return:
+All five languages use a \emph{monadic} style. A choreography is a sequence
+of actions, each binding its result, ending in a return:
 \[
   C \;::=\; \cret{\pp.a} \;\mid\; \bind{x}{A}{C}.
 \]
-This is the normal form of the free monad over the actions.  Chapter~\ref{ch:core}
-has two actions, local computation and communication.  Each later chapter
-adds a new kind of action: a conditional (Chapter~\ref{ch:cond}), a call to a
-named function (Chapter~\ref{ch:fun}), and the application of a first-class
-function (Chapter~\ref{ch:ho}).  Each new action returns a value that the
-continuation binds, so the language gains conditionals and functions that
-return values, and functions that are passed as arguments and returned as
-results.  The bind and the \rn{Delay} rule, which lets independent actions run
-out of order, stay the same throughout; Chapter~\ref{ch:fun} adds a companion
-rule, \rn{Inside}, for calls in progress.  Chapter~\ref{ch:min} adds no
-action.  It keeps those of Chapter~\ref{ch:ho} and removes everything they
-do not need.
+This is the normal form of the free monad over the actions. Communication,
+conditionals and function calls are all actions, and each one returns a value
+to the rest of the choreography. The rest of this introduction explains the
+trade-offs made by prior languages, the benefits of the monadic style, and the
+structure of our proofs.
 
-\paragraph{Proof architecture.}
-Every chapter proves the same theorem with the same skeleton.
+\paragraph{Trade-offs in prior languages.}
+Simple Choreographies~\cite{montesi-book} have an exact correspondence, but
+they contain only sequences of communications. Three features make the
+correspondence harder to maintain: conditionals, function calls and nested
+terms.
+
+The difficulty with conditionals is \emph{knowledge of choice}. One role
+holds the guard, and the other roles need to learn the outcome. Core
+Choreographies (CC)~\cite{cc}, Chor$\lambda$~\cite{chorlambda22},
+Pirouette~\cite{pirouette22} and $\lambda^\chi$~\cite{relax25} all use
+\emph{selections}, which are messages that tell a role the chosen branch.
+Before a role receives a selection, its program is the \emph{merge} of its
+projections in the two branches. Merging is a partial function, so the
+programmer has to add enough selections to make the choreography projectable.
+Merging also affects the theorem. After the guard is evaluated, the
+choreography has committed to one branch, but a merged program still contains
+code from both. CC and its revised version~\cite{montesi-book,cmp-jar23} match
+steps one for one, but only up to a relation that discards the extra branches.
+The same is true of Ozone~\cite{ozone24}. Pirouette's theorem uses a similar
+relation to account for the nondeterminism introduced by merging.
+
+The difficulty with function calls is timing. In the network, the
+participants of a call start running its body at different times. Pirouette
+maintains lockstep by making an application a single step taken by all
+locations together, including the locations with no part in the function. This
+global synchronisation is essential to its correctness
+proof~\cite{chorlambda-arxiv}. The revised CC and Ozone let roles enter a call
+one at a time, and record a call in progress with a runtime term. We adopt
+this solution. In the revised CC, however, calls are limited to tail position
+and do not return values.
+
+Nested terms appear in languages based on the $\lambda$-calculus, like
+Chor$\lambda$ and $\lambda^\chi$. These languages are the most convenient for
+the programmer. They support higher-order functions without global
+synchronisation, but they give up lockstep. Substituting a $\kw{let}$-bound
+value, for example, is one step of the choreography, but it can take several
+steps in the network because each role performs the substitution separately.
+The theorem for Chor$\lambda$ is multi-step. The authors of $\lambda^\chi$
+observe that its projection is not a strong bisimulation, and prove a weak
+bisimulation modulo a \emph{prophecy} relation instead.
+
+\paragraph{Benefits of the monadic style.}
+The monadic style allows us to keep lockstep with fewer restrictions, and to
+strengthen it to an exact correspondence. It helps with each of the three
+features above. It also simplifies out-of-order execution and makes the
+languages easier to extend.
+
+\emph{No administrative steps.} Each action is fused with the bind of its
+result. When an action runs, its result is substituted into the continuation
+in the same step. The choreography and the network never take a separate step
+to reduce a bind. The syntax also has no nested terms, so there is nothing to
+restructure. In $\lambda^\chi$, restructuring nested $\kw{let}$s is a step
+that corresponds to the associativity of a monad. In our languages,
+associativity is a property of a derived operation on syntax and takes no
+steps.
+
+\emph{Conditionals with a shared continuation.} Our conditional uses
+multicast instead of selections. The role that holds the guard sends its
+value to the other roles that occur in the branches, and all of these roles
+select a branch in the same step. The multicast eliminates merging and
+pruning, and makes projection a total function. Multicast does not require
+the monadic style, but the monadic style makes it practical. In CC,
+conditionals occur only in tail position, so the rest of the program is part
+of both branches. A multicast would then have to reach all of the roles in
+the rest of the program. Our conditional returns a value to a continuation
+shared by both branches, so the multicast only has to reach the roles in the
+branches themselves. Consider the following choreography:
+\[
+  \bind{y}{\cif{\pp}{b}{\big(\bind{x}{\com{\pp}{1}{\qq}}{\cret{\qq.x}}\big)}{\big(\cret{\qq.2}\big)}}{\bind{z}{\com{\qq}{y}{\rr}}{\cret{\rr.z}}}
+\]
+The conditional involves only $\pp$ and $\qq$, and its result $y$ is held at
+$\qq$. The role $\rr$ occurs only in the continuation. It does not receive
+the guard, and its projection $\bind{z}{\nrecv{\qq}}{\kw{ret}\;z}$ does not
+mention the conditional.
+
+\emph{Calls that return values.} A call is also an action, so it can occur
+anywhere in a choreography and its result is bound like any other. When the
+first role enters a call, the runtime term absorbs the continuation: the body
+of the function is spliced in front of it using the derived bind. This is one
+use of the associativity of the monad. It allows a role to run the
+continuation as soon as its own part of the body is finished, as it does in
+the network. Leaving the continuation outside of the runtime term would break
+the exact correspondence (Remark~\ref{rem:c3-action}).
+
+\emph{One rule for out-of-order execution.} The roles of a network run
+independently, so a choreography must allow independent actions to run out of
+order. CC uses a congruence that swaps interactions, Chor$\lambda$ uses extra
+reduction rules and a rewriting relation, and $\lambda^\chi$ uses evaluation
+contexts indexed by sets of processes. Many of these rules exist to reach
+independent actions inside nested terms. Our choreographies are sequences of
+actions, so a single rule is enough to match the behaviour of the network. The
+rule \rn{Delay} allows an action to run before the actions ahead of it when
+they have no roles in common. Chapter~\ref{ch:fun} adds a companion rule,
+\rn{Inside}, for calls in progress. This simplicity costs some concurrency, as
+we discuss below.
+
+\emph{Uniform extension.} Each new feature is a new kind of action. The bind
+and the \rn{Delay} rule stay the same throughout, and most of the proof of
+each language carries over to the next.
+
+\paragraph{Other monadic choreographies.}
+The monadic style itself comes from work on choreographic programming
+libraries. HasChor~\cite{haschor23} embeds choreographies in Haskell as a
+freer monad, and broadcasts the guard of a conditional to all locations.
+MultiChor~\cite{multichor25} restricts the broadcast to a declared subset of
+the roles. Our languages can be read as a calculus for this design. HasChor
+has no formal model, and the theorem for MultiChor's formal core is weak and
+multi-step. Shen and Kuper~\cite{shenkuper24} formalise choreographies as a
+free monad in Agda, for a language without conditionals.
+
+The closest formal result is due to B\"ohler et al.~\cite{bohler26}, who
+mechanise a language in Lean and prove the same exact correspondence as ours.
+Their conditional broadcasts to all participants, and all processes enter a
+procedure call together. In our languages, the multicast reaches only the
+roles in the branches, and only the participants of a call enter it, each on
+its own. We also support first-class functions, which their language does not.
+We know of no prior work that combines these features with an exact
+correspondence.
+
+\paragraph{Limitations.}
+Our languages also make trade-offs. The most significant is the multicast. A
+role that behaves the same in both branches still receives the guard, where
+merging would allow it to go uninformed. The multicast is also a synchronous
+one-to-many step, and implementing it with point-to-point messages would lose
+the exact correspondence.
+
+Our languages also allow less concurrency than languages with more rules for
+out-of-order execution. Compared to Chor$\lambda$, there are two specific
+limitations. The first is that nothing runs inside a branch before the guard
+is multicast (Choice~\ref{cho:c2-nobranch}). In Chor$\lambda$, an action can
+run before the guard is known if both branches can perform it and it does not
+involve the roles computing the guard. CC and Pirouette also allow this.
+Consider the following conditional:
+\[
+  \cif{\pp}{b}{\big(\bind{x}{\com{\rr}{1}{\sr}}{\bind{y}{\com{\sr}{x}{\pp}}{\cret{\pp.y}}}\big)}{\big(\bind{x}{\com{\rr}{1}{\sr}}{\cret{\pp.0}}\big)}
+\]
+Both branches begin with the same communication from $\rr$ to $\sr$. In
+Chor$\lambda$, this communication can happen while $\pp$ is still computing
+$b$. In our languages, $\rr$ and $\sr$ have to wait for the multicast, and
+they wait forever if the computation of $b$ diverges. The programmer can
+recover the lost concurrency here by moving the communication in front of the
+conditional. This is less convenient when the communication is inside a
+function called by both branches.
+
+The second limitation is that each role performs its own actions strictly in
+order. \rn{Delay} applies only to actions with no roles in common, so a role
+waiting for a message cannot do other work in the meantime. For example, in
+\[
+  \bind{x}{\com{\pp}{1}{\qq}}{\bind{y}{\qq.(2+3)}{C}}
+\]
+the role $\qq$ cannot compute $2+3$ until it receives the message from $\pp$.
+Chor$\lambda$ fixes the order of the communications and selections at a role,
+but it allows independent local computations to run early. Ozone goes further,
+and also allows independent communications at the same role to run out of
+order. Our restriction has a benefit for the proofs: the next step of each
+role is always determined by the first action of its program.
+
+The normal form is a smaller cost. It requires a name for each intermediate
+result, but a surface language could add these names automatically. Finally, we
+have not studied some features of prior languages, including asynchronous
+communication and role polymorphism. Chapter~\ref{ch:related} discusses the
+comparison with prior languages in more detail.
+
+\paragraph{Proof architecture and roadmap.}
+We started from the goal of an exact correspondence and chose the languages to
+keep its proof short. Each chapter explains its design choices by the proof
+obligations they remove, and numbers them to allow later chapters to refer
+back. All of the chapters prove the same theorem, in two halves:
 \begin{itemize}[nosep]
 \item \emph{Completeness}: if $C\lto{\ell}C'$ then $\projn{C}\lto{\ell}\projn{C'}$, by induction on the step.
 \item \emph{Soundness}: if $\projn{C}\lto{\ell}N$ then $C\lto{\ell}C'$ for some $C'$ with $N=\projn{C'}$, by induction on $C$.
 \end{itemize}
-Both rest on the same supporting lemmas: substitution and subject reduction;
-\emph{projection is local} (a role's program mentions only that role's
-variables); \emph{projection commutes with substitution}; a
-\emph{choreographic frame} lemma (a step does not change the projection at a
-role it does not involve); a \emph{network frame} lemma (the same for
-networks); and \emph{inversion} for network steps.  Each later chapter
-re-proves these lemmas by adding cases for its new constructs, and adds a few
-new lemmas of its own.
 
-\paragraph{Roadmap.}
-Chapter~\ref{ch:core} treats local computation and synchronous
-communication.  Chapter~\ref{ch:cond} adds conditionals, implemented by
-multicasting the guard to every participant of either branch; there are no
-selections and no merging.  Chapter~\ref{ch:fun} adds first-order recursive
-functions.  Calls are entered one role at a time, which requires one runtime
-term and a well-formedness invariant.  Chapter~\ref{ch:ho} removes named
-functions altogether and replaces them with first-class recursive functions,
-each located at the set of roles that run it.  Chapter~\ref{ch:min} reduces
-that language to a minimal core: one sort of values, functions of one
-argument without names, and a fixpoint that is unrolled when a role enters an
-application, so that recursion costs no step of its own.
+The normal form determines the structure of both proofs. The projection of
+$\bind{x}{A}{C}$ at a role is a prefix for $A$ followed by the projection of
+$C$. The prefix is empty at the roles not involved in $A$. There are then two
+cases for a step of $\bind{x}{A}{C}$ or of its projection. In the first case,
+the step performs $A$, and we show that the choreography and the network
+substitute the same result. In the second case, the step belongs to $C$ and
+involves none of the roles of $A$. The induction hypothesis applies to $C$,
+and \rn{Delay} extends the result to $\bind{x}{A}{C}$.
+
+These two cases use the following supporting lemmas:
+\begin{itemize}[nosep]
+\item \emph{Substitution} and \emph{subject reduction}: steps preserve typing.
+\item \emph{Projection is local}: a role's program mentions only that role's
+  variables. This lemma makes it safe to erase an action, and the variable it
+  binds, at the roles not involved in it.
+\item \emph{Projection commutes with substitution}. This lemma is the core of
+  the first case.
+\item The \emph{choreographic frame} and \emph{network frame} lemmas: a step
+  does not change the program of a role it does not involve. These lemmas are
+  the core of the second case.
+\item \emph{Inversion} for network steps: the program of a role determines the
+  steps it can take. Soundness uses this lemma to find the choreography step
+  that matches a network step.
+\end{itemize}
+Deadlock freedom follows from the correspondence in each chapter, under mild
+assumptions on the local language.
+
+Each later chapter adds cases to these lemmas for its new constructs, and adds
+a few new lemmas of its own.
+
+\emph{Chapter~\ref{ch:core}} treats local computation and synchronous
+communication, and proves all of the lemmas above. It also proves that
+networks are confluent. It follows that all maximal runs of the network
+compute the result of the sequential reading of the choreography.
+
+\emph{Chapter~\ref{ch:cond}} adds conditionals. When a conditional fires, the
+selected branch is spliced in front of the continuation. The main new lemma
+shows that projection commutes with this use of bind.
+
+\emph{Chapter~\ref{ch:fun}} adds first-order recursive functions. Roles enter
+a call one at a time, which requires the runtime term and a well-formedness
+invariant. The invariant says that the choreography still expects the correct
+behaviour from each role that has not yet entered the call. It is the only
+invariant in the development.
+
+\emph{Chapter~\ref{ch:ho}} replaces named functions with first-class recursive
+functions, each located at the set of roles that run it. Applications are
+entered in the same way as the calls of Chapter~\ref{ch:fun}, so the runtime
+term, the invariant and most of the proofs carry over. The substitution and
+locality lemmas are restated, because a variable may now be held at several
+roles.
+
+\emph{Chapter~\ref{ch:min}} reduces that language to a minimal core with one
+sort of values, anonymous functions of one argument, and a fixpoint. The
+fixpoint is unrolled when a role enters an application, so recursion costs no
+step of its own. The new lemmas cover unique types, canonical forms and
+unrolling.
+
+\emph{Chapter~\ref{ch:related}} compares the five languages with prior work in
+detail.
 
 %======================================================================
 \chapter{Core Choreographies}
@@ -3413,6 +3614,8 @@ Chapter~\ref{ch:fun} took three.  In the first round the guard is $\ffalse$,
 and the else branch applies $\mathit{Loop}$ to $\pp.6$ and the resulting
 closure to $\qq.k'$.  In the second, $2\cdot 6=12>10$, the value $12$
 travels from $\pp$ to $\qq$ to $\rr$, and the run ends in $\cret{\rr.13}$.
+
+\input{extra}
 
 %======================================================================
 \chapter*{Summary}

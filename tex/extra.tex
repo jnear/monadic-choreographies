@@ -1,0 +1,436 @@
+%======================================================================
+\chapter{Comparison with Other Approaches}
+\label{ch:related}
+%======================================================================
+
+This chapter compares the languages of this text with four other cores of
+choreographic programming:
+\begin{itemize}[nosep]
+\item Core Choreographies (CC) and its revised form;
+\item Chor$\lambda$;
+\item Pirouette;
+\item $\lambda^\chi$, the calculus of \emph{Relax!}
+\end{itemize}
+It then weighs the benefits and the limitations of the monadic approach,
+and identifies the prior work it is closest to.  We compare core calculi
+as their papers present them, not implementations, and we describe each
+only as far as the comparison needs.
+
+\section{Points of comparison}
+\label{sec:c6-points}
+
+Table~\ref{tab:c6-compare} summarises the comparison along seven
+dimensions:
+\begin{itemize}[nosep]
+\item \emph{terms}: how a choreography is built;
+\item \emph{knowledge of choice}: how roles learn which branch of a
+  conditional was taken;
+\item \emph{functions}: what procedures or functions can do;
+\item \emph{calls}: how the participants of a call start executing its
+  body;
+\item \emph{out-of-order execution}: how a choreography matches a network
+  step taken by a role whose actions come later in program order;
+\item \emph{projection theorem}: the form of the correspondence between a
+  choreography and its projection;
+\item \emph{mechanisation}.
+\end{itemize}
+In all five calculi, communication is a synchronous rendezvous and projected
+networks are deadlock-free.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.11\textwidth}*{5}{>{\raggedright\arraybackslash}p{0.162\textwidth}}}
+  & \textbf{CC} & \textbf{Chor$\lambda$} & \textbf{Pirouette} & \textbf{$\lambda^\chi$} & \textbf{This text}\\\hline
+  Terms &
+    interactions in sequence; conditionals and calls in tail position &
+    $\lambda$-calculus with located values; $\kw{com}$ and $\kw{select}$ are terms &
+    $\lambda$-calculus over a local language &
+    $\lambda$-calculus with $\kw{let}$; $\kw{if}$ and calls let-bound or in tail position &
+    normal form $\bind{x}{A}{C}$; each feature is an action\\
+  Knowledge of choice &
+    selections; partial merge; amendment &
+    selections; partial merge; distributed choice types &
+    selections; partial merge &
+    selections; stricter partial merge &
+    guard multicast to the roles of both branches; no merge\\
+  Functions &
+    no parameters or results; tail recursion &
+    higher-order; $T\xrightarrow{\rho}T'$; local functions can be sent &
+    higher-order; run by every location &
+    higher-order; proxy processes in types &
+    first-order with role sets; higher-order, located at role sets\\
+  Calls &
+    unfolded by a congruence; revised CC: one role at a time &
+    one role at a time &
+    all locations together &
+    one step, no runtime term &
+    one role at a time; runtime term\\
+  Out of order &
+    swap congruence; revised CC: delay rules &
+    extra rules and rewriting &
+    sets of blocked locations &
+    semilenient evaluation contexts; commuting conversions &
+    one \rn{Delay} rule\\
+  Projection theorem &
+    step for step up to pruning (revised CC: up to a branching order) &
+    multi-step, unlabelled, up to pruning and $\equiv$ &
+    step for step, same labels, up to resolving nondeterminism &
+    weak bisimulation modulo prophecy &
+    strong bisimulation, same labels, exact projection\\
+  Mechanised &
+    revised CC, in Coq & no & in Coq & no & no
+\end{tabular}
+\caption{Five cores of choreographic programming.}
+\label{tab:c6-compare}
+\end{table}
+
+\section{Core Choreographies}
+\label{sec:c6-cc}
+
+CC~\cite{cc} is the reference core of choreographic programming.
+\begin{itemize}[nosep]
+\item \emph{Syntax.}  A choreography is a sequence of interactions
+  (communications $\pp.e\to\qq$ and selections $\pp\to\qq[l]$), ended by
+  $\mathbf{0}$, a conditional, or a call of a recursive procedure.
+\item \emph{Data and procedures.}  Each process has a store.  Conditionals
+  and calls occur only in tail position, and procedures take no
+  parameters and return nothing.  Procedural Choreographies~\cite{pc17}
+  add parameters that range over processes, and calls with continuations.
+\item \emph{Semantics.}  Out-of-order execution and procedure unfolding
+  both come from a structural precongruence, which swaps independent
+  interactions and unfolds a whole call in one rewrite.
+\end{itemize}
+
+Knowledge of choice is propagated by selections.  At a process other than
+the guard holder, the projection of a conditional is the merge of the
+projections of the two branches.  Merging is partial, so a choreography is
+not projectable when some process behaves differently in the two branches
+without being told which was taken.  An amendment procedure inserts the
+missing selections.  The correctness theorem matches each choreography
+step with one network step.  But the network reached equals the
+projection of the choreography reached only up to pruning, which removes
+branches that merging added, and up to the target calculus's
+precongruence, which unfolds calls and discards terminated processes.
+
+The revised CC of Montesi's book~\cite{montesi-book}, formalised in Coq by
+Cruz-Filipe, Montesi and Peressotti~\cite{cmp-jar23}, makes three changes:
+\begin{itemize}[nosep]
+\item it replaces the precongruence with a labelled transition system with
+  delay rules;
+\item processes enter a procedure call one at a time, and a call in
+  progress is recorded by a runtime term;
+\item calls stay in tail position.
+\end{itemize}
+Its correctness theorem is again step for step, now up to an order on
+branchings.  For Simple Choreographies, which have neither conditionals
+nor recursion, the correspondence is exact: same labels, and the network
+reached is the projection.
+
+These are the direct precedents of this text.  Our runtime term and
+per-role entry (Chapter~\ref{ch:fun}) follow the revised CC, and so does
+using delay rules instead of a congruence.  Our single \rn{Delay} rule does
+the work of its several, except that we never step inside a branch
+(Choice~\ref{cho:c2-nobranch}).  What this text adds is that the exact
+correspondence of Simple Choreographies survives conditionals and
+functions:
+\begin{itemize}[nosep]
+\item conditionals need no pruning, because every participant learns the
+  choice in the step that makes it (Choice~\ref{cho:c2-multicast});
+\item calls may have continuations, because the runtime term absorbs them
+  (Choice~\ref{cho:c3-absorb}).
+\end{itemize}
+The cost is the multicast (\S\ref{sec:c6-limits}).  Values flow by
+substitution rather than through stores (Choice~\ref{cho:c1-subst}).
+
+\section{Chor$\lambda$}
+\label{sec:c6-chorlambda}
+
+Chor$\lambda$~\cite{chorlambda22} is a typed $\lambda$-calculus with
+values located at roles.  Communication $\kw{com}_{S,R}$ is a function,
+and choice uses selections and case analysis on sums.
+\begin{itemize}[nosep]
+\item \emph{Function types.}  A type $T\xrightarrow{\rho}T'$ records the
+  roles that may take part in a call besides those of the argument and the
+  result.  These play the part of our role sets.
+\item \emph{Named functions.}  Recursive functions take roles as
+  parameters, and each role enters a call independently.
+\item \emph{Communicating functions.}  Functions are first-class, but only
+  functions local to one role can be communicated.  PolyChor$\lambda$~\cite{polychor24}
+  adds process polymorphism and the communication of choreographies.
+\item \emph{Out-of-order execution.}  Evaluation is call-by-value, extended
+  with rules that reduce under abstractions and inside case analyses and
+  selections, and with a rewriting relation that restructures terms.
+\item \emph{Knowledge of choice.}  It uses selections and a partial merge.
+  The modular compilation of~\cite{chorlambda23} adds distributed choice
+  types, whose values are known to several roles at once and let them
+  branch without a selection.
+\end{itemize}
+The correctness theorems, in the full version~\cite{chorlambda-arxiv} and
+in~\cite{chorlambda23}, are multi-step and unlabelled.  A choreography step
+corresponds to one or more network steps, possibly followed by further
+choreography steps, and the two sides then agree up to pruning and an
+equivalence on networks.  There is no mechanisation.
+
+Compared with Chor$\lambda$, the languages of this text have fewer forms of
+term, no restructuring relation, and a stronger correspondence.
+Chor$\lambda$ is more expressive in several ways:
+\begin{itemize}[nosep]
+\item sums and products of values located at different roles;
+\item guards that are arbitrary choreographies;
+\item communicated local functions;
+\item in PolyChor$\lambda$, role polymorphism and communicated
+  choreographies.
+\end{itemize}
+
+\section{Pirouette}
+\label{sec:c6-pirouette}
+
+Pirouette~\cite{pirouette22} is a higher-order, call-by-value choreographic
+language parameterised, like ours, by a local language.
+\begin{itemize}[nosep]
+\item \emph{Syntax.}  Communication and selection carry continuations,
+  conditionals branch on a guard held at one location, and recursive
+  functions take local or choreographic arguments.
+\item \emph{Out-of-order execution.}  Each step is labelled with a redex
+  and a set of blocked locations.  A step may occur under a communication
+  whose locations are disjoint from its own, which is close to our
+  \rn{Delay} rule.  It may also occur inside a conditional when both
+  branches can take it.
+\item \emph{Mechanisation.}  The whole development, including the
+  correctness of projection and deadlock freedom, is mechanised in Coq.
+\end{itemize}
+
+Two design choices differ from ours.
+\begin{itemize}[nosep]
+\item \emph{Who runs a function.}  Function types carry no role sets, and
+  every location runs every function.  An application is a step that all
+  locations take together, a global synchronisation that Chor$\lambda$
+  and the revised CC avoid by letting roles enter separately.
+\item \emph{Knowledge of choice.}  It uses selections and merging.  The
+  correctness theorem matches steps one for one with the same labels, but
+  relates the network reached to the projection only up to a relation
+  that resolves some of the nondeterminism that merging introduced.
+\end{itemize}
+In this text, entering one role at a time (Choice~\ref{cho:c3-enter})
+removes the synchronisation, and the multicast removes the relation.
+
+\section{Relax! and the semilenient core}
+\label{sec:c6-relax}
+
+$\lambda^\chi$, the calculus of \emph{Relax!}~\cite{relax25}, is the
+closest of the four in spirit.  It is a $\lambda$-calculus with $\kw{let}$,
+obtained by stripping Chor$\lambda$ down to its core.
+\begin{itemize}[nosep]
+\item \emph{Terms.}  Conditionals and procedure calls must be let-bound or
+  in tail position.  Normal forms are close to administrative normal form,
+  and the paper relates its let-let restructuring rule to the
+  associativity of a monad.
+\item \emph{Knowledge of choice.}  It uses selections with a merge stricter
+  than Chor$\lambda$'s.
+\item \emph{Function types.}  These name the processes that may take part
+  in a call.
+\item \emph{Evaluation.}  Its contribution is a strategy, \emph{semilenient}
+  evaluation: lenient, that is, concurrent up to data dependency, but
+  restricted to respect process ordering.  This is formalised by
+  evaluation contexts indexed by sets of processes, together with one
+  commuting conversion that summarises eight restructuring rules.
+\end{itemize}
+
+The paper states that projection in $\lambda^\chi$ is not a strong
+bisimulation, and names three causes.
+\begin{itemize}[nosep]
+\item \emph{The multistep problem}: some steps, such as substituting a
+  let-bound value, take one step in the choreography and several in the
+  network.
+\item \emph{The choice problem}: after a guard is evaluated, the projection
+  of a role that has not yet received a selection is still a merge.
+\item \emph{The recursion problem}: a choreography step may have no network
+  counterpart, because at some role the corresponding redex is stuck
+  behind a diverging computation.
+\end{itemize}
+The paper calls runtime terms that record partial progress the textbook
+solution to the first problem, and declines them to keep the calculus
+simple.  It proves instead a weak bisimulation modulo a \emph{prophecy}
+relation, which lets a network prune branches and take $\tau$ steps out of
+order.
+
+The two developments make opposite trade-offs.  $\lambda^\chi$ keeps the
+source calculus free of runtime terms and accepts a weaker theorem.  This
+text adds one runtime term and one invariant (Chapter~\ref{ch:fun}) and
+obtains a strong one.  Each of the three problems is removed by a choice
+made here:
+\begin{itemize}[nosep]
+\item The multistep and recursion problems arise from administrative
+  steps, which the choreography takes once but every projection must take
+  on its own.  The normal-form syntax has none
+  (Choice~\ref{cho:c1-fused}), and the only steps that unfold code, entries
+  into calls, are taken one role at a time.  A step changes only the
+  projections of the roles in its label, and at each of them the matching
+  network step is at the head of the program.
+\item The multicast removes the choice problem.
+\end{itemize}
+Where $\lambda^\chi$ reaches normal forms by restructuring steps, our
+syntax is already in normal form.  Associativity is a property of derived
+bind, applied by the rules that splice a branch or a body into a
+continuation (Choices~\ref{cho:c2-bind} and~\ref{cho:c3-absorb}), and it is
+never a step.
+
+Ozone~\cite{ozone24} is a first-order calculus by some of the same authors.
+It has asynchronous communication and procedures entered one role at a
+time.  A single weakened delay rule lets a process step past instructions
+that involve it, subject to data dependencies and integrity keys, so it
+allows more concurrency than our \rn{Delay}.  Its correctness theorem is
+lockstep up to pruning.
+
+\section{Benefits of the monadic approach}
+\label{sec:c6-benefits}
+
+\begin{itemize}
+\item \emph{Compact syntax.}  A choreography is $\cret{\alpha}$ or
+  $\bind{x}{A}{C}$, and each feature is a new action.  Even the
+  higher-order language of Chapter~\ref{ch:min} has three syntactic sorts.
+  There are no restructuring rules, because the syntax admits no terms to
+  restructure.
+\item \emph{Total projection.}  Projection is a total function on
+  well-typed choreographies.  There is no merge, no projectability
+  condition, and no amendment.
+\item \emph{Exact correspondence.}  For every language in the text, the
+  correspondence is a strong bisimulation with identical labels, and the
+  network reached is the projection of the choreography reached.  There
+  is no pruning, no weak step, no prophecy, and no equivalence up to
+  unfolding.  Every chapter proves it with the same skeleton and a short
+  list of lemmas (see the Summary).
+\item \emph{One rule for concurrency.}  \rn{Delay} alone lets independent
+  roles proceed out of order, with \rn{Inside} as its counterpart for calls
+  in progress.  Neither rule has a side condition on variables
+  (Remark~\ref{rem:c1-delay}).
+\item \emph{Results everywhere.}  Conditionals and calls return values to
+  a shared continuation, so neither has to be in tail position, and roles
+  that take part only in the continuation are not involved
+  (Choice~\ref{cho:c2-bind}).
+\item \emph{No global synchronisation.}  Functions are located at role
+  sets, only their participants enter them, and each enters on its own.
+\end{itemize}
+
+\section{Limitations}
+\label{sec:c6-limits}
+
+Some limitations follow from the design.
+\begin{itemize}
+\item \emph{Normal form only.}  Every intermediate result must be named,
+  payloads and guards are atoms, and there are no nested terms.  This
+  limitation is mostly one of notation: returning an action, naming a
+  value, and functions of several or no arguments are derived forms
+  (\S\ref{sec:c5-derived}), and a surface language could flatten nested
+  terms into normal form.
+\item \emph{Coarse knowledge of choice.}  The multicast informs every role
+  that occurs in either branch, which is coarser than selections in four
+  ways.
+  \begin{itemize}[nosep]
+  \item A role that behaves the same in both branches still receives the
+    guard, where merging would let it go uninformed.  Our shared
+    continuations remove most of these messages, since common code after
+    a conditional can be moved into the continuation, but not when the
+    common behaviour is interleaved with behaviour that differs.
+  \item Nested conditionals at one role multicast once per conditional.
+    With selections, one selection with three labels can tell a role
+    which of three branches was taken~\cite{relax25}.
+  \item The choice cannot be relayed through intermediaries.  Every receiver
+    learns it from the guard holder, in the step that makes it, so the
+    guard holder must be able to reach all of them.
+  \item The network primitive is a synchronous one-to-many rendezvous
+    (\rn{N-Cast}).  Implementing it with point-to-point messages would
+    take several network steps for one choreography step, and lockstep
+    would be lost.
+  \end{itemize}
+\item \emph{Simple guards.}  A guard is a boolean held at one role.  There
+  are no sums, no distributed guards in the manner of Chor$\lambda$'s
+  distributed choice types, and no guards computed by a choreography.
+\item \emph{Idle participants.}  Every role in a function's role set enters
+  every call, even if it has nothing to do (Choice~\ref{cho:c3-rho}).
+  Curried partial applications involve every role of the eventual call
+  (Choice~\ref{cho:c5-one}).
+\end{itemize}
+Others are features that we have not studied, rather than consequences of
+the approach:
+\begin{itemize}[nosep]
+\item asynchronous communication, as in Ozone;
+\item communicated functions, as in PolyChor$\lambda$;
+\item role and census polymorphism;
+\item data structures;
+\item concurrency within a role, as in Ozone;
+\item a mechanisation, which Pirouette and the revised CC have.
+\end{itemize}
+Confluence, finally, holds only on networks.  The diamond property fails
+syntactically for choreographies (Remark~\ref{rem:c3-diamond}).
+
+In short, the languages of this text are simpler and more compact than the
+alternatives, and their language forms are more limited.  The simplicity
+lies mostly in projection and in the proofs: total projection and an exact
+correspondence, with no auxiliary relations.  The limitation of form is
+mostly notational: the normal form loses little that derived forms cannot
+recover.  The substantive limitations are elsewhere.  The multicast trades
+precision and efficiency in propagating choice for an exact theorem.  And
+data types, polymorphism and asynchrony are absent, but they are absent
+because they were not studied, not because the monadic form excludes them.
+
+\section{Closest prior work}
+\label{sec:c6-closest}
+
+The approach combines ideas from three lines of work.
+
+\paragraph{Library-level choreographies.}
+In language design, the closest work is HasChor~\cite{haschor23} and its
+successors.
+\begin{itemize}
+\item \emph{HasChor} embeds choreographies in Haskell as a freer monad over
+  local computation, communication and conditionals, and implements
+  projection as an interpretation of that monad.  Its conditional
+  broadcasts the guard to every location, which settles knowledge of
+  choice without selections.  It has no formal model.
+\item \emph{Enclaves}~\cite{enclaves23} and \emph{conclaves} with
+  multiply-located values (MultiChor~\cite{multichor25}) restrict the
+  broadcast to a declared subset of roles.  The formal core of MultiChor,
+  $\lambda_C$, and its precursor~\cite{ebsmall24} have functions owned by
+  sets of parties, multicast communication, and a case analysis that
+  requires every party of its conclave to own the scrutinee.  Their
+  correctness theorems are weak and multi-step.
+\end{itemize}
+The languages of this text can be read as a calculus for this design.  The
+free monad becomes the syntax.  The multicast of
+Choice~\ref{cho:c2-multicast} is HasChor's broadcast restricted to the
+roles of the branches: a conclave computed from the branches rather than
+declared.  The functions of Chapter~\ref{ch:ho} are located at role sets as
+in $\lambda_C$.
+
+\paragraph{Formal monadic presentations.}
+Shen and Kuper~\cite{shenkuper24} define choreographies as a free monad in
+Agda, with projection as a handler, for a language without conditionals.
+Most recently, Böhler et al.~\cite{bohler26} mechanise in Lean a language
+whose broadcast takes its continuation as a meta-level function, which
+they relate informally to free monads.  They prove that projection
+matches steps one for one with the same labels, and that the network
+reached is the projection: the same exact correspondence as ours.  Their
+language differs in three ways:
+\begin{itemize}[nosep]
+\item it broadcasts to all participants;
+\item every process enters a procedure call together;
+\item it has named procedures, but no first-class functions.
+\end{itemize}
+It is the nearest formal result to this text.
+
+\paragraph{Semantics and proof technique.}
+In semantics and proof technique, the closest works are the revised CC of
+Montesi's book~\cite{montesi-book,cmp-jar23} and Ozone~\cite{ozone24}.
+Both have delay rules instead of a congruence, and procedure calls entered
+one role at a time and recorded by a runtime term.  Pirouette's sets of
+blocked locations anticipate \rn{Delay}.
+
+In summary, this text pairs the language design of HasChor and MultiChor
+with the semantics of the revised CC and Ozone, and extends the exact
+correspondence of Simple Choreographies to conditionals and to
+higher-order functions.  We know of no prior work that combines all of
+these.
