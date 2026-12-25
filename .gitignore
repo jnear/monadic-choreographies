@@ -13,3 +13,6 @@
 # Editor and OS files
 .DS_Store
 *~
+
+# Lean build outputs
+.lake/
