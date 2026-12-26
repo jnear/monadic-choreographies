@@ -368,29 +368,36 @@ theorem Chor.agree (h : ChorTy Γ R C T) (a : Agree r Γ σ τ) : (C.proj r).sub
       simp only [Chor.proj]; split <;> simp_all
       · have := Chor.agree h (Agree.up a); simp_all [Proc.trav]
       · rw [Proc.sub_one, Proc.sub_one]; exact Chor.agree h (a.cons fun _ => rfl)
-  | .rt S K D, .rt hK hD _ => by
-      simp only [Chor.proj]; split
-      · exact Chor.agree hK a
-      · exact Chor.agree hD a
 end
 
+theorem Run.agree (h : RunTy Γ R C T) (a : Agree r Γ σ τ) : (C.proj r).sub σ = (C.proj r).sub τ :=
+  match C, h with
+  | .ret ρ u, h => by cases h with | ret hR h => exact Chor.agree (.ret hR h) a
+  | .bind A C, .bind _ hA h => by
+      have e := Act.agree hA a
+      simp only [Chor.proj]; split <;> simp_all
+      · have := Run.agree h (Agree.up a); simp_all [Proc.trav]
+      · rw [Proc.sub_one, Proc.sub_one]; exact Run.agree h (a.cons fun _ => rfl)
+  | .rt S K D, .rt hK hD => by
+      simp only [Chor.proj]; split
+      · exact Run.agree hK a
+      · exact Run.agree hD a
+
 /-- A role that does not hold a variable does not depend on its value. -/
-theorem Chor.agree_one (h : ChorTy (T' :: Γ) R C T) (hr : r ∉ T'.loc) (w w' : LVal) :
+theorem Run.agree_one (h : RunTy (T' :: Γ) R C T) (hr : r ∉ T'.loc) (w w' : LVal) :
     (C.proj r).sub (w .: .var) = (C.proj r).sub (w' .: .var) :=
-  Chor.agree h (Agree.cons (fun _ _ _ _ => rfl) (fun h => absurd h hr))
+  Run.agree h (Agree.cons (fun _ _ _ _ => rfl) (fun h => absurd h hr))
 
 theorem Chor.erase (h : ChorTy Γ R C T) (hr : r ∉ R) : C.proj r = .ret .bot :=
   match C, h with
   | .ret ρ u, h => by cases h with | ret hR _ => simp [Chor.proj, show r ∉ T.loc from fun h => hr (hR h)]
   | .bind A C, .bind hR _ h => by
       rw [Chor.proj_none (fun h => hr (hR h)), Chor.erase h hr]; simp [Proc.trav, LVal.trav]
-  | .rt S K D, .rt hK hD _ => by simp [Chor.proj, Chor.erase hK hr, Chor.erase hD hr]
 
 theorem Chor.loc (h : ChorTy Γ R C T) : T.loc ⊆ R :=
   match C, h with
   | .ret _ _, h => by cases h with | ret h _ => exact h
   | .bind _ _, .bind _ _ h => Chor.loc h
-  | .rt _ _ _, .rt h _ _ => Chor.loc h
 theorem Act.loc (h : ActTy Γ A T) : T.loc ⊆ A.roles := by
   cases h with
   | op => simp [Ty.loc, Act.roles]
@@ -403,8 +410,6 @@ theorem Act.loc (h : ActTy Γ A T) : T.loc ⊆ A.roles := by
 structure TyKit (k : Kit Val α) (E : List Ty → List Ty → (Nat → α) → Prop) : Prop where
   val : E Γ Δ s → Γ[x]? = some T → ValTy Δ (k.val (s x)) T
   up  : E Γ Δ s → E (T :: Γ) (T :: Δ) (k.up s)
-  loc : Local q (Chor.proj q K) l (Chor.proj q D) →
-    Local q ((K.trav k s).proj q) l ((D.trav k s).proj q)
 
 section
 variable {α : Type} {k : Kit Val α} {E : List Ty → List Ty → (Nat → α) → Prop} (c : TyKit k E)
@@ -429,9 +434,13 @@ theorem Chor.ty_trav (e : E Γ Δ s) (h : ChorTy Γ R C T) : ChorTy Δ R (C.trav
   | .ret ρ u, h => by cases h with | ret hR h => exact .ret hR (Val.ty_trav e h)
   | .bind A C, .bind hR hA h =>
       .bind (by cases A <;> exact hR) (Act.ty_trav e hA) (Chor.ty_trav (c.up e) h)
-  | .rt S K D, .rt hK hD hS =>
-      .rt (Chor.ty_trav e hK) (Chor.ty_trav e hD) (fun q hq => c.loc (hS q hq))
 end
+theorem Run.ty_trav (e : E Γ Δ s) (h : RunTy Γ R C T) : RunTy Δ R (C.trav k s) T :=
+  match C, h with
+  | .ret ρ u, h => by cases h with | ret hR h => exact .ret hR (Val.ty_trav c e h)
+  | .bind A C, .bind hR hA h =>
+      .bind (by cases A <;> exact hR) (Act.ty_trav c e hA) (Run.ty_trav (c.up e) h)
+  | .rt S K D, .rt hK hD => .rt (Run.ty_trav e hK) (Run.ty_trav e hD)
 end
 
 theorem tyKit_ren : TyKit Val.renKit (fun Γ Δ s => ∀ x T, Γ[x]? = some T → Δ[s x]? = some T) where
@@ -440,23 +449,16 @@ theorem tyKit_ren : TyKit Val.renKit (fun Γ Δ s => ∀ x T, Γ[x]? = some T �
     cases x with
     | zero => exact hx
     | succ x => exact e x T hx
-  loc h := by
-    rw [Chor.proj_trav projKit_ren rfl, Chor.proj_trav projKit_ren rfl]
-    show Local _ (Proc.ren _ _) _ (Proc.ren _ _)
-    rw [Proc.ren_sub, Proc.ren_sub]; exact Local.sub h _
 theorem tyKit_sub : TyKit Val.subKit (fun Γ Δ s => ∀ x T, Γ[x]? = some T → ValTy Δ (s x) T) where
   val e hx := e _ _ hx
   up e x T hx := by
     cases x with
     | zero => exact .var hx
     | succ x => exact Val.ty_trav tyKit_ren (fun _ _ h => h) (e x T hx)
-  loc h := by
-    rw [Chor.proj_trav projKit_sub (fun _ => rfl), Chor.proj_trav projKit_sub (fun _ => rfl)]
-    exact Local.sub h _
 
-theorem Chor.ty_sub_one (h : ChorTy (T' :: Γ) R C T) (hu : ValTy Γ u T') :
-    ChorTy Γ R (C.sub (u .: .var)) T :=
-  Chor.ty_trav tyKit_sub (fun x T hx => by
+theorem Run.ty_sub_one (h : RunTy (T' :: Γ) R C T) (hu : ValTy Γ u T') :
+    RunTy Γ R (C.sub (u .: .var)) T :=
+  Run.ty_trav tyKit_sub (fun x T hx => by
     cases x with
     | zero => cases hx; exact hu
     | succ x => exact .var hx) h
@@ -468,18 +470,17 @@ theorem Chor.ty_sub_two (h : ChorTy (T₁ :: T₂ :: Γ) R C T) (h₁ : ValTy Γ
     · cases hx; exact h₂
     · exact .var hx) h
 /-- Weakening below the most recent variable. -/
-theorem Chor.ty_up (h : ChorTy (T' :: Γ) R C T) :
-    ChorTy (T' :: T'' :: Γ) R (C.trav Val.renKit (Val.renKit.up .succ)) T :=
-  Chor.ty_trav tyKit_ren (fun x T hx => by cases x <;> exact hx) h
+theorem Run.ty_up (h : RunTy (T' :: Γ) R C T) :
+    RunTy (T' :: T'' :: Γ) R (C.trav Val.renKit (Val.renKit.up .succ)) T :=
+  Run.ty_trav tyKit_ren (fun x T hx => by cases x <;> exact hx) h
 
 theorem Chor.ty_mono (h : ChorTy Γ R C T) (hR : R ⊆ R') : ChorTy Γ R' C T :=
   match C, h with
   | .ret _ _, h => by cases h with | ret h hu => exact .ret (fun _ h' => hR (h h')) hu
   | .bind _ _, .bind h hA hC => .bind (fun _ h' => hR (h h')) hA (Chor.ty_mono hC hR)
-  | .rt _ _ _, .rt hK hD hS => .rt (Chor.ty_mono hK hR) (Chor.ty_mono hD hR) hS
 
 /-- Projection commutes with derived bind. -/
-theorem Chor.proj_andThen (h₁ : ChorTy Γ R C₁ T') (h₂ : ChorTy (T' :: Γ) R' C₂ T) :
+theorem Chor.proj_andThen (h₁ : ChorTy Γ R C₁ T') (h₂ : RunTy (T' :: Γ) R' C₂ T) :
     (C₁.andThen C₂).proj r = (C₁.proj r).andThen (C₂.proj r) :=
   match C₁, h₁ with
   | .ret ρ u, h => by
@@ -487,43 +488,42 @@ theorem Chor.proj_andThen (h₁ : ChorTy Γ R C₁ T') (h₂ : ChorTy (T' :: Γ)
     simp only [Chor.andThen, Chor.proj_sub_one, Chor.proj, Proc.andThen]
     split
     · rfl
-    · next hr => exact Chor.agree_one h₂ hr _ _
+    · next hr => exact Run.agree_one h₂ hr _ _
   | .bind A C, .bind _ _ h => by
-    simp only [Chor.andThen, Chor.proj, Chor.proj_andThen h (Chor.ty_up h₂)]
+    simp only [Chor.andThen, Chor.proj, Chor.proj_andThen h (Run.ty_up h₂)]
     rw [Chor.proj_trav projKit_ren rfl]
     split
     · rfl
     · rw [Proc.andThen_sub]; congr 1; exact Proc.ren_up_one _
-  | .rt S K D, .rt hK hD _ => by
-    simp only [Chor.andThen, Chor.proj, Chor.proj_andThen hK h₂, Chor.proj_andThen hD h₂]
-    split <;> rfl
 
-theorem Chor.ty_andThen (h₁ : ChorTy Γ R C₁ T') (h₂ : ChorTy (T' :: Γ) R C₂ T) :
-    ChorTy Γ R (C₁.andThen C₂) T :=
+theorem Chor.ty_andThen (h₁ : ChorTy Γ R C₁ T') (h₂ : RunTy (T' :: Γ) R C₂ T) :
+    RunTy Γ R (C₁.andThen C₂) T :=
   match C₁, h₁ with
-  | .ret ρ u, h => by cases h with | ret _ hu => exact Chor.ty_sub_one h₂ hu
-  | .bind A C, .bind hR hA h => .bind hR hA (Chor.ty_andThen h (Chor.ty_up h₂))
-  | .rt S K D, .rt hK hD hS =>
-    .rt (Chor.ty_andThen hK h₂) (Chor.ty_andThen hD h₂) (fun q hq => by
-      rw [Chor.proj_andThen hK h₂, Chor.proj_andThen hD h₂]; exact Local.andThen (hS q hq) _)
+  | .ret ρ u, h => by cases h with | ret _ hu => exact Run.ty_sub_one h₂ hu
+  | .bind A C, .bind hR hA h => .bind hR hA (Chor.ty_andThen h (Run.ty_up h₂))
+
+theorem runtime (h : ChorTy Γ R C T) : RunTy Γ R C T :=
+  match C, h with
+  | .ret _ _, h => by cases h with | ret hR h => exact .ret hR h
+  | .bind _ _, .bind hR hA h => .bind hR hA (runtime h)
 
 /-! ## Entering a call -/
 
 /-- The choreography that a call unfolds to. -/
 abbrev unfold (B : Chor) (u : Val) (C : Chor) := (B.sub (u .: .fn B .: .var)).andThen C
 
-theorem call_inv (h : ChorTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) :
+theorem call_inv (h : RunTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) :
     ∃ T₁ T₂, σ = T₁.loc ∧ ρ ⊆ R ∧ T₂.loc ⊆ ρ ∧ ValTy Γ (.fn B) (.fn T₁ ρ T₂) ∧ ValTy Γ u T₁ ∧
-      ChorTy (T₁ :: .fn T₁ ρ T₂ :: Γ) ρ B T₂ ∧ ChorTy (T₂ :: Γ) R C T := by
+      ChorTy (T₁ :: .fn T₁ ρ T₂ :: Γ) ρ B T₂ ∧ RunTy (T₂ :: Γ) R C T := by
   cases h with | bind hR hA hC => cases hA with | app _ hl h h' => cases h with | fn hB =>
     exact ⟨_, _, rfl, hR, hl, .fn hB, h', hB, hC⟩
 
-theorem ty_unfold (h : ChorTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) : ChorTy Γ R (unfold B u C) T := by
+theorem ty_unfold (h : RunTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) : RunTy Γ R (unfold B u C) T := by
   obtain ⟨T₁, T₂, rfl, hR, _, hf, hu, hB, hC⟩ := call_inv h
   exact Chor.ty_andThen (Chor.ty_mono (Chor.ty_sub_two hB hu hf) hR) hC
 
 /-- A participant that enters a call continues as the projection of the unfolded call. -/
-theorem enter_in (h : ChorTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r ∈ ρ) :
+theorem enter_in (h : RunTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r ∈ ρ) :
     Local r (Chor.proj r (.bind (.app ρ (.fn B) σ u) C)) (.tau r) ((unfold B u C).proj r) := by
   obtain ⟨T₁, T₂, rfl, hR, _, hf, hu, hB, hC⟩ := call_inv h
   rw [Chor.proj_andThen (Chor.ty_sub_two hB hu hf) hC, Chor.proj_sub_two]
@@ -535,7 +535,7 @@ theorem enter_in (h : ChorTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r �
     exact Chor.agree hB (.cons (.cons (fun _ _ _ _ => rfl) fun _ => rfl) fun h => absurd h h')
 
 /-- Other roles do not see the difference. -/
-theorem enter_out (h : ChorTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r ∉ ρ) :
+theorem enter_out (h : RunTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r ∉ ρ) :
     (unfold B u C).proj r = Chor.proj r (.bind (.app ρ (.fn B) σ u) C) := by
   obtain ⟨T₁, T₂, rfl, hR, _, hf, hu, hB, hC⟩ := call_inv h
   have hB' := Chor.ty_sub_two hB hu hf
@@ -544,15 +544,51 @@ theorem enter_out (h : ChorTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r �
 theorem mem_without {S : Roles} : q ∈ S.without r ↔ q ∈ S ∧ q ≠ r := by
   simp [Roles.without]
 
+/-! ## The invariant on runtime terms
+
+In every reachable `rt S K D`, each role in `S` can enter `K`, and then it is at `D`. -/
+
+def Inv : Chor → Prop
+  | .ret _ _  => True
+  | .bind _ C => Inv C
+  | .rt S K D => Inv K ∧ Inv D ∧ ∀ q ∈ S, Local q (K.proj q) (.tau q) (D.proj q)
+
+/-- Traversals preserve the invariant if they act on each projection as a substitution. -/
+theorem Inv.trav {k : Kit Val α} (p : ∀ s r, ∃ t, ∀ C : Chor, (C.trav k s).proj r = (C.proj r).sub t) :
+    (C : Chor) → (s : Nat → α) → Inv C → Inv (C.trav k s)
+  | .ret _ _, _, _ => by simp [Chor.trav, Inv]
+  | .bind _ C, s, h => by simp only [Chor.trav, Inv] at *; exact Inv.trav p C _ h
+  | .rt S K D, s, ⟨hK, hD, h⟩ => by
+      simp only [Chor.trav, Inv]
+      refine ⟨Inv.trav p K s hK, Inv.trav p D s hD, fun q hq => ?_⟩
+      obtain ⟨t, ht⟩ := p s q; rw [ht, ht]; exact Local.sub (h q hq) t
+theorem Inv.ren (h : Inv C) : Inv (C.trav Val.renKit s) :=
+  Inv.trav (fun _ _ => ⟨_, fun C => (Chor.proj_trav projKit_ren rfl C).trans (Proc.ren_sub _)⟩) C s h
+theorem Inv.sub (h : Inv C) : Inv (C.sub s) :=
+  Inv.trav (fun _ _ => ⟨_, Chor.proj_trav projKit_sub (fun _ => rfl)⟩) C s h
+
+theorem Inv.program (h : ChorTy Γ R C T) : Inv C :=
+  match C, h with
+  | .ret _ _, _ => trivial
+  | .bind _ C, .bind _ _ h => (Inv.program h : Inv C)
+theorem Inv.andThen (h₁ : ChorTy Γ R C₁ T) (h₂ : Inv C₂) : Inv (C₁.andThen C₂) :=
+  match C₁, h₁ with
+  | .ret _ _, _ => Inv.sub h₂
+  | .bind _ C, .bind _ _ h => (Inv.andThen h (Inv.ren h₂) : Inv (C.andThen _))
+theorem Inv.unfold (h : RunTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (i : Inv C) :
+    Inv (Proofs.unfold B u C) := by
+  obtain ⟨T₁, T₂, rfl, _, _, hf, hu, hB, _⟩ := call_inv h
+  exact Inv.andThen (Chor.ty_sub_two hB hu hf) i
+
 /-! ## Main results -/
 
 /-- A role that takes no part in `A` does not see its result. -/
-theorem skip (hA : ActTy Γ A T') (hC : ChorTy (T' :: Γ) R C T) (hr : r ∉ A.roles) :
+theorem skip (hA : ActTy Γ A T') (hC : RunTy (T' :: Γ) R C T) (hr : r ∉ A.roles) :
     (C.sub (u .: .var)).proj r = (Chor.bind A C).proj r := by
   rw [Chor.proj_sub_one, Chor.proj_none hr]
-  exact Chor.agree_one hC (fun h => hr (Act.loc hA h)) _ _
+  exact Run.agree_one hC (fun h => hr (Act.loc hA h)) _ _
 
-theorem completeness (h : ChorTy Γ R C T) (s : Step C l C') : C.net.Step l C'.net := by
+theorem complete (h : RunTy Γ R C T) (i : Inv C) (s : Step C l C') : C.net.Step l C'.net := by
   intro r
   show if _ then Local r (C.proj r) l (C'.proj r) else C'.proj r = C.proj r
   induction s generalizing Γ R T with
@@ -567,13 +603,13 @@ theorem completeness (h : ChorTy Γ R C T) (s : Step C l C') : C.net.Step l C'.n
     cases h with | bind _ hA hC => ?_
     split
     · next hr =>
-      obtain ⟨hpq, hC'⟩ : p ≠ q ∧ ChorTy (.data q :: Γ) R C T := by
+      obtain ⟨hpq, hC'⟩ : p ≠ q ∧ RunTy (.data q :: Γ) R C T := by
         cases hA; exact ⟨by assumption, hC⟩
       simp only [Label.roles, List.mem_cons, List.not_mem_nil, or_false] at hr
       rw [Chor.proj_sub_one]
       by_cases e : r = p
       · subst e; simp only [Chor.proj, Act.proj, Val.proj, ite_true]
-        exact Local.to (.send hpq.symm) (Chor.agree_one hC' (by simpa [Ty.loc] using hpq) _ _)
+        exact Local.to (.send hpq.symm) (Run.agree_one hC' (by simpa [Ty.loc] using hpq) _ _)
       · have e' := hr.resolve_left e; subst e'
         simp only [Chor.proj, Act.proj, Val.proj, ite_eq_right e, ite_true]; exact .recv hpq
     · next hr => exact skip hA hC hr
@@ -603,43 +639,56 @@ theorem completeness (h : ChorTy Γ R C T) (s : Step C l C') : C.net.Step l C'.n
       · rfl
       · next hr => exact enter_out h hr
   | @enter r' S K D hr' =>
-    cases h with | rt _ _ hS => ?_
     simp only [Label.roles, List.mem_singleton]
     split
-    · next e => subst e; simpa [Chor.proj, mem_without, hr'] using hS r hr'
+    · next e => subst e; simpa [Chor.proj, mem_without, hr'] using i.2.2 r hr'
     · next e => simp [Chor.proj, mem_without, e]
   | inside s hS ih =>
-    cases h with | rt _ hD _ => ?_
-    have := ih hD
+    cases h with | rt _ hD => ?_
+    have := ih hD i.2.1
     split
     · next hr => simpa [Chor.proj, hS r hr, hr] using this
     · next hr => simp only [hr, ite_false] at this; simp [Chor.proj, this]
   | delay s hA ih =>
     cases h with | bind _ hA' hC => ?_
-    have := ih hC
+    have := ih hC i
     split
     · next hr =>
       rw [Chor.proj_none (hA r hr), Chor.proj_none (hA r hr)]
       exact Local.sub (by simpa [hr] using this) _
     · next hr => simp only [hr, ite_false] at this; simp [Chor.proj, this]
 
-theorem preservation (h : ChorTy Γ R C T) (s : Step C l C') : ChorTy Γ R C' T := by
+theorem preservation (h : RunTy Γ R C T) (s : Step C l C') : RunTy Γ R C' T := by
   induction s generalizing Γ R T with
-  | op => cases h with | bind _ hA hC => cases hA; exact Chor.ty_sub_one hC .lit
-  | com => cases h with | bind _ hA hC => cases hA; exact Chor.ty_sub_one hC .lit
+  | op => cases h with | bind _ hA hC => cases hA; exact Run.ty_sub_one hC .lit
+  | com => cases h with | bind _ hA hC => cases hA; exact Run.ty_sub_one hC .lit
   | cond =>
     cases h with | bind hR hA hC => ?_
     cases hA with | cond _ h₁ h₂ => ?_
     exact Chor.ty_andThen (Chor.ty_mono (by split <;> assumption) hR) hC
-  | call _ e => subst e; exact .rt h (ty_unfold h) fun q hq => enter_in h (mem_without.1 hq).1
-  | enter _ => cases h with | rt hK hD hS => exact .rt hK hD fun q hq => hS q (mem_without.1 hq).1
-  | @inside D l D' S K s hl ih =>
-    cases h with | rt hK hD hS => ?_
-    refine .rt hK (ih hD) fun q hq => ?_
-    have := completeness hD s q
+  | call _ e => subst e; exact .rt h (ty_unfold h)
+  | enter _ => cases h with | rt hK hD => exact .rt hK hD
+  | inside _ _ ih => cases h with | rt hK hD => exact .rt hK (ih hD)
+  | delay _ _ ih => cases h with | bind hR hA hC => exact .bind hR hA (ih hC)
+
+theorem Inv.step (h : RunTy Γ R C T) (i : Inv C) (s : Step C l C') : Inv C' := by
+  induction s generalizing Γ R T with
+  | op | com => exact Inv.sub i
+  | @cond _ n _ C₁ C₂ =>
+    cases h with | bind _ hA _ => ?_
+    cases hA with | @cond _ _ _ _ _ _ T' _ h₁ h₂ => ?_
+    split
+    · exact Inv.andThen h₁ i
+    · exact Inv.andThen h₂ i
+  | call _ e => subst e; exact ⟨i, Inv.unfold h i, fun q hq => enter_in h (mem_without.1 hq).1⟩
+  | enter _ => exact ⟨i.1, i.2.1, fun q hq => i.2.2 q (mem_without.1 hq).1⟩
+  | inside s hl ih =>
+    cases h with | rt hK hD => ?_
+    refine ⟨i.1, ih hD i.2.1, fun q hq => ?_⟩
+    have := complete hD i.2.1 s q
     rw [ite_eq_right (fun h => hl q h hq)] at this
-    exact Local.to (hS q hq) this.symm
-  | delay s _ ih => cases h with | bind hR hA hC => exact .bind hR hA (ih hC)
+    exact Local.to (i.2.2 q hq) this.symm
+  | delay _ _ ih => cases h with | bind _ _ hC => exact ih hC i
 
 theorem Label.roles_ne : (l : Label) → ∃ r, r ∈ l.roles
   | .tau p | .com p _ _ | .cast p _ _ => ⟨p, by simp [Label.roles]⟩
@@ -649,23 +698,23 @@ theorem proj_fn (h : Val.proj r u = .fn P) : ∃ B, u = .fn B := by
   cases u <;> cases h; exact ⟨_, rfl⟩
 
 /-- If every role of `l` can take its part, then the choreography has a step `l`. -/
-theorem enabled (h : ChorTy Γ R C T) (hl : ∀ r ∈ l.roles, ∃ P, Local r (C.proj r) l P) :
+theorem enabled (h : RunTy Γ R C T) (i : Inv C) (hl : ∀ r ∈ l.roles, ∃ P, Local r (C.proj r) l P) :
     ∃ C', Step C l C' :=
   match C, h with
   | .ret ρ u, _ => by
     obtain ⟨r, hr⟩ := Label.roles_ne l; obtain ⟨_, h⟩ := hl r hr; cases h
-  | .rt S K D, .rt hK hD hS => by
+  | .rt S K D, .rt hK hD => by
     by_cases hd : ∀ r ∈ l.roles, r ∉ S
-    · obtain ⟨D', s⟩ := enabled hD fun r hr => by simpa [Chor.proj, hd r hr] using hl r hr
+    · obtain ⟨D', s⟩ := enabled hD i.2.1 fun r hr => by simpa [Chor.proj, hd r hr] using hl r hr
       exact ⟨_, .inside s hd⟩
     · simp only [Classical.not_forall, Classical.not_not] at hd
       obtain ⟨r, hr, hr'⟩ := hd
       obtain ⟨_, h⟩ := hl r hr
       simp only [Chor.proj, ite_eq_left hr'] at h
-      rw [Local.tau (hS r hr') h]; exact ⟨_, .enter hr'⟩
+      rw [Local.tau (i.2.2 r hr') h]; exact ⟨_, .enter hr'⟩
   | .bind A C, .bind _ hA hC => by
     by_cases hd : ∀ r ∈ l.roles, r ∉ A.roles
-    · obtain ⟨C', s⟩ := enabled hC fun r hr => by
+    · obtain ⟨C', s⟩ := enabled hC i fun r hr => by
         obtain ⟨P, h⟩ := hl r hr; rw [Chor.proj_none (hd r hr)] at h; exact Local.unsub h
       exact ⟨_, .delay s hd⟩
     · simp only [Classical.not_forall, Classical.not_not] at hd
@@ -709,14 +758,7 @@ theorem enabled (h : ChorTy Γ R C T) (hl : ∀ r ∈ l.roles, ∃ P, Local r (C
         generalize e : u.proj r = w at h
         cases h; obtain ⟨B, rfl⟩ := proj_fn e; exact ⟨_, .call hr' rfl⟩
 
-theorem soundness (h : ChorTy Γ R C T) (s : C.net.Step l N) : ∃ C', Step C l C' ∧ N = C'.net := by
-  obtain ⟨C', s'⟩ := enabled h fun r hr => ⟨N r, by have := s r; rwa [ite_eq_left hr] at this⟩
-  refine ⟨C', s', funext fun r => ?_⟩
-  have h₁ := s r; have h₂ := completeness h s' r
-  split at h₁ <;> simp_all
-  exact Local.det h₁ h₂
-
-theorem progress (h : ChorTy Γ R C T) (hΓ : Γ = []) :
+theorem progress (h : RunTy Γ R C T) (hΓ : Γ = []) :
     (∀ r, ∃ w, C.proj r = .ret w) ∨ ∃ l C', Step C l C' :=
   match C, h with
   | .ret ρ u, _ => .inl fun r => ⟨_, rfl⟩
@@ -736,7 +778,7 @@ theorem progress (h : ChorTy Γ R C T) (hΓ : Γ = []) :
       cases h with
       | var h => cases h
       | fn => exact ⟨_, _, .call hr rfl⟩
-  | .rt S K D, .rt _ hD _ => by
+  | .rt S K D, .rt _ hD => by
     by_cases hS : S = []
     · subst hS
       rcases progress hD hΓ with h | ⟨l, D', s⟩
@@ -745,15 +787,31 @@ theorem progress (h : ChorTy Γ R C T) (hΓ : Γ = []) :
     · obtain ⟨r, hr⟩ := List.exists_mem_of_ne_nil _ hS
       exact .inr ⟨_, _, .enter hr⟩
 
+theorem reachable_inv (h : Reachable C) : ∃ Γ R T, RunTy Γ R C T ∧ Inv C := by
+  induction h with
+  | refl h => exact ⟨_, _, _, runtime h, Inv.program h⟩
+  | tail _ s ih => obtain ⟨_, _, _, h, i⟩ := ih; exact ⟨_, _, _, preservation h s, Inv.step h i s⟩
+
+theorem completeness (h : Reachable C) (s : Step C l C') : C.net.Step l C'.net :=
+  have ⟨_, _, _, h, i⟩ := reachable_inv h; complete h i s
+
+theorem soundness (h : Reachable C) (s : C.net.Step l N) : ∃ C', Step C l C' ∧ N = C'.net := by
+  obtain ⟨_, _, _, h, i⟩ := reachable_inv h
+  obtain ⟨C', s'⟩ := enabled h i fun r hr => ⟨N r, by have := s r; rwa [ite_eq_left hr] at this⟩
+  refine ⟨C', s', funext fun r => ?_⟩
+  have h₁ := s r; have h₂ := complete h i s' r
+  split at h₁ <;> simp_all
+  exact Local.det h₁ h₂
+
 theorem deadlock_freedom (h : ChorTy [] R C T) (s : Net.Steps C.net N) :
     N.Done ∨ ∃ l N', N.Step l N' := by
-  have : ∃ C', ChorTy [] R C' T ∧ N = C'.net := by
+  have : ∃ C', Reachable C' ∧ RunTy [] R C' T ∧ Inv C' ∧ N = C'.net := by
     induction s with
-    | refl => exact ⟨C, h, rfl⟩
+    | refl => exact ⟨C, .refl h, runtime h, Inv.program h, rfl⟩
     | tail _ s ih =>
-      obtain ⟨C', h', rfl⟩ := ih; obtain ⟨C'', s', rfl⟩ := soundness h' s
-      exact ⟨C'', preservation h' s', rfl⟩
-  obtain ⟨C', h', rfl⟩ := this
-  exact (progress h' rfl).imp id fun ⟨l, C'', s⟩ => ⟨l, _, completeness h' s⟩
+      obtain ⟨C', hr, h', i, rfl⟩ := ih; obtain ⟨C'', s', rfl⟩ := soundness hr s
+      exact ⟨C'', hr.tail s', preservation h' s', Inv.step h' i s', rfl⟩
+  obtain ⟨C', _, h', i, rfl⟩ := this
+  exact (progress h' rfl).imp id fun ⟨l, C'', s⟩ => ⟨l, _, complete h' i s⟩
 
 end Proofs

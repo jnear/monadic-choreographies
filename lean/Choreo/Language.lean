@@ -263,11 +263,21 @@ inductive ActTy : List Ty → Act → Ty → Prop
   | app  : ρ ≠ [] → T₂.loc ⊆ ρ → ValTy Γ u (.fn T₁ ρ T₂) → ValTy Γ u' T₁ →
       ActTy Γ (.app ρ u T₁.loc u') T₂
 
-/-- `Γ; R ⊢ C : T`: only roles in `R` take part in `C`. -/
+/-- `Γ; R ⊢ C : T`: only roles in `R` take part in `C`. There is no rule for runtime terms, so a well-typed
+choreography is a program, and so are its branches and the bodies of its functions. -/
 inductive ChorTy : List Ty → Roles → Chor → Ty → Prop
   | ret  : T.loc ⊆ R → ValTy Γ u T → ChorTy Γ R (.ret T.loc u) T
   | bind : A.roles ⊆ R → ActTy Γ A T' → ChorTy (T' :: Γ) R C T → ChorTy Γ R (.bind A C) T
-  /-- Each role still at `K` can enter, and then it is at `D`. -/
-  | rt   : ChorTy Γ R K T → ChorTy Γ R D T →
-      (∀ q ∈ S, Local q (K.proj q) (.tau q) (D.proj q)) → ChorTy Γ R (.rt S K D) T
 end
+
+/-- Typing for the choreographies that programs reach. The rules are the same, with one more for runtime
+terms. -/
+inductive RunTy : List Ty → Roles → Chor → Ty → Prop
+  | ret  : T.loc ⊆ R → ValTy Γ u T → RunTy Γ R (.ret T.loc u) T
+  | bind : A.roles ⊆ R → ActTy Γ A T' → RunTy (T' :: Γ) R C T → RunTy Γ R (.bind A C) T
+  | rt   : RunTy Γ R K T → RunTy Γ R D T → RunTy Γ R (.rt S K D) T
+
+/-- `Reachable C`: some well-typed program reaches `C` in zero or more steps. -/
+inductive Reachable : Chor → Prop
+  | refl : ChorTy Γ R C T → Reachable C
+  | tail : Reachable C → Step C l C' → Reachable C'

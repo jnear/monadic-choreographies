@@ -22,6 +22,8 @@ To check everything, run `lake build` in this directory.
 | $N \xrightarrow{\ell} N'$ | `N.Step l N'` |
 | $[\![C]\!]_r$ and $[\![C]\!]$ | `C.proj r` and `C.net` |
 | $\Gamma; R \vdash C : T$ | `ChorTy Γ R C T` |
+| $\Gamma; R \Vdash C : T$ | `RunTy Γ R C T` |
+| $\mathrm{WF}(C)$ | `Inv C`, in `Proofs.lean` |
 | derived bind | `C₁.andThen C₂` |
 | $C[u/x]$ | `C.sub (u .: .var)` |
 

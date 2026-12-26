@@ -136,7 +136,7 @@ values, recursion, and higher-order functions. Only the participants of a call
 take part in it. Their correspondence is also \emph{exact}. For each language,
 the relation
 \[
-  \{\,(C, \projn{C}) \mid C \text{ is well-typed (and, in Chapters~\ref{ch:fun} and~\ref{ch:ho}, well-formed)}\,\}
+  \{\,(C, \projn{C}) \mid C \text{ is well-typed (and, in Chapters~\ref{ch:fun} to~\ref{ch:min}, well-formed)}\,\}
 \]
 is a strong bisimulation with identical labels. One choreography step
 corresponds to one network step with the same label, and the network reached
@@ -382,7 +382,7 @@ roles.
 \emph{Chapter~\ref{ch:min}} reduces that language to a minimal core with one
 sort of values and recursive functions of one argument. We mechanize this
 language and its proofs in Lean, and we simplify its definitions to make the
-mechanization easy to read. Well-formedness becomes part of typing, and the
+mechanization easy to read. Role sets are written in the syntax, and the
 steps of a network are defined role by role. The local language is a set of
 functions on integers, so deadlock freedom needs no assumptions.
 
@@ -2838,8 +2838,7 @@ and~\ref{thm:c5-df} and the lemmas they depend on (\S\ref{sec:c5-lean}). It does
 not include confluence or the derived forms of \S\ref{sec:c5-derived}. The
 chapters before this one are not mechanized. We
 chose the definitions of this chapter to be short enough to read and check, so
-they differ from the earlier chapters in several places. The most significant
-difference is that well-formedness is now part of typing.
+they differ from the earlier chapters in several places (\S\ref{sec:c5-choices}).
 
 \section{Design choices}
 \label{sec:c5-choices}
@@ -2922,22 +2921,23 @@ difference is that well-formedness is now part of typing.
 
   \emph{Proof saved.} The roles of an action are written in the action, and
   there is no recursive definition of the roles of a choreography. Substitution
-  and runtime terms cannot change them. Erasure (Lemma~\ref{lem:c5-erase})
-  follows from typing, and it holds for runtime terms as well. A type checker
+  cannot change them. Erasure (Lemma~\ref{lem:c5-erase})
+  follows from typing. A type checker
   can fill in $Q$ with the roles of the branches, as in
   Chapter~\ref{ch:cond}.
 \end{choice}
 
-\begin{choice}[Well-formedness is part of typing]\label{cho:c5-wf}
-  A runtime term $\rt{S}{K}{D}$ is well-typed only if each role
-  $\qq\in S$ can go from its projection of $K$ to its projection of $D$ by the
-  local step $\tauat{\qq}$. There is no separate well-formedness judgment.
+\begin{choice}[Runtime terms are typed separately]\label{cho:c5-wf}
+  The typing rules for programs do not include runtime terms. A second judgment
+  adds one rule for them, which requires $K$ and $D$ to have the same type.
+  Well-formedness is still a separate invariant. It requires each role
+  $\qq\in S$ to go from its projection of $K$ to its projection of $D$ by the
+  local step $\tauat{\qq}$.
 
   \emph{Proof saved.} This condition replaces conditions (ii) and (iii) of Definition~\ref{def:c3-wf} and
   the restriction of $K$ to calls. It is the condition needed by \rn{Enter}. The set $S$ may be empty, in which case
-  $\rt{\emptyset}{K}{D}$ behaves as $D$. The restriction of branches and bodies
-  to source choreographies also disappears, because the lemmas on erasure and
-  bind now hold for all well-typed choreographies.
+  $\rt{\emptyset}{K}{D}$ behaves as $D$. Branches and bodies
+  are source choreographies because they are well-typed, so no other restriction is needed.
 \end{choice}
 
 \begin{choice}[Network steps are defined role by role]\label{cho:c5-net}
@@ -3005,10 +3005,18 @@ including inside the bodies of functions. The roles of an action are
 A context $\Gamma$ maps variables to types. The judgments are $\Gamma\vdash
 u:T$ for values, $\Gamma\vdash A:T$ for actions and $\Gamma;R\vdash C:T$ for
 choreographies, given in Figure~\ref{fig:c5-typing}. A program is a
-choreography $C$ with $\emptyset;R\vdash C:T$ for some $R$ and $T$. The
-rule for runtime terms uses projection (\S\ref{sec:c5-epp}) and local steps
-(\S\ref{sec:c5-net}), defined below. Programmers do not write runtime terms, so
-the rule matters only for the proofs.
+choreography $C$ with $\emptyset;R\vdash C:T$ for some $R$ and $T$. There is no
+rule for runtime terms, because programmers do not write them. It follows that
+a well-typed choreography does not contain any runtime terms, including in its
+branches and in the bodies of its functions.
+
+Programs step to choreographies that contain runtime terms. The judgment
+$\Gamma;R\Vdash C:T$ types these choreographies. It has the same rules for return
+and bind, with $\Vdash$ in place of $\vdash$ for choreographies, and one rule for runtime terms:
+\[
+  \inferrule{\Gamma;R\Vdash K:T \\ \Gamma;R\Vdash D:T}{\Gamma;R\Vdash\rt{S}{K}{D}:T}
+\]
+If $\Gamma;R\vdash C:T$ then $\Gamma;R\Vdash C:T$, by induction on $C$.
 
 \begin{figure}[t]
 \begin{mathpar}
@@ -3033,10 +3041,6 @@ the rule matters only for the proofs.
   \inferrule{\Gamma\vdash u:T \\ \rho=\loc{T} \\ \loc{T}\subseteq R}{\Gamma;R\vdash\cret{\rho.u}:T}
   \and
   \inferrule{\Gamma\vdash A:T' \\ \roles{A}\subseteq R \\ \Gamma,x{:}T';R\vdash C:T}{\Gamma;R\vdash\bind{x}{A}{C}:T}
-  \\
-  \inferrule{\Gamma;R\vdash K:T \\ \Gamma;R\vdash D:T \\
-             \proj{K}{\qq}\lstep{\tauat{\qq}}{\qq}\proj{D}{\qq}\ \text{ for every } \qq\in S}
-            {\Gamma;R\vdash\rt{S}{K}{D}:T}
 \end{mathpar}
 \caption{Typing of minimal choreographies.}
 \label{fig:c5-typing}
@@ -3259,10 +3263,10 @@ this section are checked in Lean, so we give only the main idea of each proof.
 \end{proof}
 
 \begin{lemma}[Projection is local]\label{lem:c5-local}
-  If $\Gamma;R\vdash C:T$, then every free variable $x$ of $\proj{C}{\rr}$
+  If $\Gamma;R\Vdash C:T$, then every free variable $x$ of $\proj{C}{\rr}$
   satisfies $\rr\in\loc{\Gamma(x)}$. The same holds for $\proj{u}{\rr}$ when
   $\Gamma\vdash u:T$ and $\rr\in\loc{T}$. Hence, if $\rr\notin\loc{T'}$ and
-  $\Gamma,x{:}T';R\vdash C:T$, then $\proj{C}{\rr}[w/x]=\proj{C}{\rr}[w'/x]$
+  $\Gamma,x{:}T';R\Vdash C:T$, then $\proj{C}{\rr}[w/x]=\proj{C}{\rr}[w'/x]$
   for all $w$ and $w'$.
 \end{lemma}
 \begin{proof}
@@ -3274,12 +3278,11 @@ this section are checked in Lean, so we give only the main idea of each proof.
   If $\Gamma;R\vdash C:T$ and $\rr\notin R$, then $\proj{C}{\rr}=\kw{ret}\;\bot$.
 \end{lemma}
 \begin{proof}
-  By induction on $C$. For a runtime term, the induction hypothesis applies to
-  both $K$ and $D$.
+  By induction on $C$.
 \end{proof}
 
 \begin{lemma}[Projection commutes with bind]\label{lem:c5-pbind}
-  If $\Gamma;R\vdash C_1:T'$ and $\Gamma,x{:}T';R\vdash C_2:T$, then
+  If $\Gamma;R\vdash C_1:T'$ and $\Gamma,x{:}T';R\Vdash C_2:T$, then
   $\proj{\mbind{C_1}{x}{C_2}}{\rr}=\mbind{\proj{C_1}{\rr}}{x}{\proj{C_2}{\rr}}$.
 \end{lemma}
 \begin{proof}
@@ -3293,22 +3296,20 @@ this section are checked in Lean, so we give only the main idea of each proof.
 \begin{lemma}[Typing]\label{lem:c5-subst}
   Typing is preserved by substitution, by derived bind, and by enlarging $R$:
   \begin{enumerate}[label=(\roman*),nosep]
-  \item if $\Gamma,x{:}T';R\vdash C:T$ and $\Gamma\vdash u:T'$, then $\Gamma;R\vdash C[u/x]:T$;
-  \item if $\Gamma;R\vdash C_1:T'$ and $\Gamma,x{:}T';R\vdash C_2:T$, then $\Gamma;R\vdash\mbind{C_1}{x}{C_2}:T$;
+  \item if $\Gamma,x{:}T';R\vdash C:T$ and $\Gamma\vdash u:T'$, then $\Gamma;R\vdash C[u/x]:T$, and
+    the same holds for $\Vdash$;
+  \item if $\Gamma;R\vdash C_1:T'$ and $\Gamma,x{:}T';R\Vdash C_2:T$, then $\Gamma;R\Vdash\mbind{C_1}{x}{C_2}:T$;
   \item if $\Gamma;R\vdash C:T$ and $R\subseteq R'$, then $\Gamma;R'\vdash C:T$.
   \end{enumerate}
 \end{lemma}
 \begin{proof}
-  By induction on $C$ or $C_1$. For a runtime term, the condition on local
-  steps is preserved by Lemma~\ref{lem:c5-local-steps}\ref{it:c5-ls-subst},
-  using Lemma~\ref{lem:c5-psubst} for substitution and
-  Lemma~\ref{lem:c5-pbind} for bind.
+  By induction on $C$ or $C_1$.
 \end{proof}
 
 \begin{lemma}[Entering]\label{lem:c5-unfold}
   Let $K=\bind{x}{\rho.u(\sigma.u')}{C}$ with $u=\nfun{f}{y}{C_u}$ and
-  $\Gamma;R\vdash K:T$, and let $D=\mbind{C_u[u'/y,\,u/f]}{x}{C}$. Then
-  $\Gamma;R\vdash D:T$, and
+  $\Gamma;R\Vdash K:T$, and let $D=\mbind{C_u[u'/y,\,u/f]}{x}{C}$. Then
+  $\Gamma;R\Vdash D:T$, and
   \begin{enumerate}[label=(\roman*),nosep]
   \item\label{it:c5-unf-in} if $\rr\in\rho$, then $\proj{K}{\rr}\lstep{\tauat{\rr}}{\rr}\proj{D}{\rr}$;
   \item\label{it:c5-unf-out} if $\rr\notin\rho$, then $\proj{D}{\rr}=\proj{K}{\rr}$.
@@ -3331,15 +3332,38 @@ this section are checked in Lean, so we give only the main idea of each proof.
   $\proj{C}{\rr}[\bot/x]$.
 \end{proof}
 
+Typing does not relate the two parts of a runtime term, so we need an invariant,
+as in Chapter~\ref{ch:fun}. A role $\qq\in S$ that has not yet entered $\rt{S}{K}{D}$ must be able to go from its projection
+of $K$ to its projection of $D$.
+
+\begin{definition}[Well-formedness]\label{def:c5-wf}
+  $\WF(C)$ is defined by recursion on $C$: $\WF(\cret{\rho.u})$ holds;
+  $\WF(\bind{x}{A}{C})$ holds if $\WF(C)$ does; and
+  $\WF(\rt{S}{K}{D})$ holds if $\WF(K)$ and $\WF(D)$ hold and
+  $\proj{K}{\qq}\lstep{\tauat{\qq}}{\qq}\proj{D}{\qq}$ for every $\qq\in S$.
+\end{definition}
+
+If $\Gamma;R\vdash C:T$ then $\WF(C)$, because $C$ has no runtime terms.
+
+\begin{lemma}[Substitution, bind and well-formedness]\label{lem:c5-wfsubst}
+  If $\WF(C)$, then $\WF(C[u/x])$. If $\Gamma;R\vdash C_1:T$ and $\WF(C_2)$, then $\WF(\mbind{C_1}{x}{C_2})$.
+\end{lemma}
+\begin{proof}
+  The first part is by induction on $C$. For a runtime term, the local steps are preserved by
+  Lemma~\ref{lem:c5-psubst} and Lemma~\ref{lem:c5-local-steps}\ref{it:c5-ls-subst}. The second part is
+  by induction on $C_1$, which has no runtime terms. The case for return follows from the first part.
+\end{proof}
+
 \begin{theorem}[EPP is lockstep]\label{thm:c5-epp}
-  Suppose $\Gamma;R\vdash C:T$.
+  Suppose $\Gamma;R\Vdash C:T$ and $\WF(C)$.
   \begin{enumerate}[label=(\arabic*),nosep]
   \item\label{it:c5-complete} If $C\lto{\ell}C'$, then $\projn{C}\lto{\ell}\projn{C'}$.
-  \item\label{it:c5-pres} If $C\lto{\ell}C'$, then $\Gamma;R\vdash C':T$.
+  \item\label{it:c5-pres} If $C\lto{\ell}C'$, then $\Gamma;R\Vdash C':T$ and $\WF(C')$.
   \item\label{it:c5-sound} If $\projn{C}\lto{\ell}N$, then $C\lto{\ell}C'$ for some $C'$ with $N=\projn{C'}$.
   \end{enumerate}
-  It follows that $\{(C,\projn{C})\mid\Gamma;R\vdash C:T \text{ for some } \Gamma, R, T\}$
-  is a strong bisimulation with identical labels.
+  It follows that $\{(C,\projn{C})\mid\WF(C) \text{ and } \Gamma;R\Vdash C:T \text{ for some } \Gamma, R, T\}$
+  is a strong bisimulation with identical labels. It relates every program, and every
+  choreography reachable from a program, to its projection.
 \end{theorem}
 \begin{proof}
   \ref{it:c5-complete} By induction on the step, considering each role $\rr$
@@ -3350,14 +3374,15 @@ this section are checked in Lean, so we give only the main idea of each proof.
   \item \rn{Cast}: use Lemma~\ref{lem:c5-pbind}, and Lemma~\ref{lem:c5-erase}
     at the roles outside $\{\pp\}\cup Q$.
   \item \rn{Call}: use Lemma~\ref{lem:c5-unfold}.
-  \item \rn{Enter}: the typing rule for runtime terms provides the local step.
+  \item \rn{Enter}: well-formedness provides the local step.
   \item \rn{Inside}: use the induction hypothesis.
   \item \rn{Delay}: use the induction hypothesis and
     Lemma~\ref{lem:c5-local-steps}\ref{it:c5-ls-subst}.
   \end{itemize}
 
-  \ref{it:c5-pres} By induction on the step, using Lemma~\ref{lem:c5-subst},
-  and Lemma~\ref{lem:c5-unfold} for \rn{Call}. For \rn{Inside}, the roles in
+  \ref{it:c5-pres} By induction on the step. Typing uses Lemma~\ref{lem:c5-subst},
+  and Lemma~\ref{lem:c5-unfold} for \rn{Call}. It does not depend on well-formedness.
+  Well-formedness uses Lemma~\ref{lem:c5-wfsubst}, and Lemma~\ref{lem:c5-unfold} for \rn{Call}. For \rn{Inside}, the roles in
   $S$ are not in $\roles{\ell}$. By part~\ref{it:c5-complete}, the step does not
   change their projections of $D$, so the condition on local steps still holds.
 
@@ -3375,7 +3400,7 @@ this section are checked in Lean, so we give only the main idea of each proof.
     values in $A$ to have the shape required by the rule for $A$.
   \item $C=\rt{S}{K}{D}$, with $\roles{\ell}$ and $S$ disjoint: use the induction
     hypothesis on $D$ and \rn{Inside}.
-  \item $C=\rt{S}{K}{D}$, with some $\rr\in S\cap\roles{\ell}$: by typing,
+  \item $C=\rt{S}{K}{D}$, with some $\rr\in S\cap\roles{\ell}$: by well-formedness,
     $\proj{K}{\rr}$ has a local step $\tauat{\rr}$, so $\ell=\tauat{\rr}$ by
     Lemma~\ref{lem:c5-local-steps}\ref{it:c5-ls-tau}, and \rn{Enter} applies.
   \end{itemize}
@@ -3388,8 +3413,8 @@ this section are checked in Lean, so we give only the main idea of each proof.
   either terminated or can step.
 \end{theorem}
 \begin{proof}
-  By Theorem~\ref{thm:c5-epp}, it is enough to show that every closed,
-  well-typed $C$ can step or has a terminated projection. If $C$ is a bind,
+  By Theorem~\ref{thm:c5-epp}, it is enough to show that every $C$ with
+  $\emptyset;R\Vdash C:T$ can step or has a terminated projection. If $C$ is a bind,
   its first action is closed. Closed values of role type are integers, and
   closed values of function type are functions, so the rule for the action
   applies. For an application, $\rho\neq\emptyset$ by typing. If
@@ -3414,12 +3439,13 @@ The development is in the \texttt{lean} directory. It has three files:
 A reader who wants to check the results needs to read only the first two files,
 because Lean checks the proofs. The proofs use no axioms beyond the three standard axioms of Lean.
 
-The development differs from this chapter in four ways. It uses de Bruijn
+The development differs from this chapter in five ways. It uses de Bruijn
 indices instead of named variables, so substitution cannot capture variables.
 It represents sets of roles as lists. Any string is a role, so the set of all
 roles is infinite instead of finite. It states Lemma~\ref{lem:c5-local} in
 terms of substitutions instead of free variables: two substitutions that agree
-on the variables held at $\rr$ have the same effect on $\proj{C}{\rr}$.
+on the variables held at $\rr$ have the same effect on $\proj{C}{\rr}$. It states
+the two directions of Theorem~\ref{thm:c5-epp} for all choreographies reachable from a well-typed one, so well-formedness is defined with the proofs.
 
 \section{Derived forms}
 \label{sec:c5-derived}
@@ -3531,11 +3557,11 @@ where
 In the first step, substituting $3$ for $x$ and $\mathit{Loop}$ for
 $\mathit{loop}$ gives $\cret{\rho.H}$. Derived bind passes $H$ to the continuation,
 so $D_1$ applies $H$ directly. After the second step, both
-runtime terms are well-typed. Roles $\qq$ and $\rr$ have entered neither term, so
+runtime terms are well-formed. Roles $\qq$ and $\rr$ have entered neither term, so
 the inner term projects at these roles in the same way as $D_1$. Entering $C$ takes
-these roles to their projections of $D_1$, as required by the typing rule for the
-outer term. Entering $D_1$ takes them to their projections of $D_2$, as required by
-the rule for the inner term. The last term behaves as $D_2$. As in
+these roles to their projections of $D_1$, as required for the
+outer term. Entering $D_1$ takes them to their projections of $D_2$, as required for
+the inner term. The last term behaves as $D_2$. As in
 \S\ref{sec:c3-example}, $\pp$ may instead run ahead and compute $y$ and $b$
 through both runtime terms before the others enter.
 
@@ -3576,7 +3602,7 @@ new lemmas required by each chapter.
     location sets; unfolding re-proved\\
   \ref{ch:min} Minimal & one sort of values; one-argument functions;
     declared receivers; $\bot$ as a value; steps defined role by role &
-    local steps; well-formedness replaced by typing; entering restated; all
+    local steps; well-formedness, its preservation and entering restated; all
     lemmas mechanized
 \end{tabular}
 \end{center}
@@ -3595,9 +3621,9 @@ alone.
 The third decision is that branches and function bodies do not step before they are
 selected or entered. They remain source terms, so their roles, receivers and
 annotations do not change. Bind is applied only to source terms, and the single
-runtime term needs only one invariant. Chapter~\ref{ch:min} obtains the same
-properties from typing, with role sets written in the syntax. It does not need to
-separate source terms from runtime terms.
+runtime term needs only one invariant. In Chapter~\ref{ch:min}, role sets are written
+in the syntax. The typing rules for programs do not include runtime terms, so well-typed branches and
+bodies are source terms.
 
 These decisions also have costs, which Chapter~\ref{ch:related} discusses in comparison
 to other approaches. The most significant is that the multicast provides coarser
