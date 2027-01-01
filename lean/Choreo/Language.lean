@@ -90,6 +90,11 @@ def Chor.andThen : Chor → Chor → Chor
   | bind A C, C₂ => bind A (C.andThen (C₂.trav Val.renKit (Val.renKit.up .succ)))
   | rt S K D, C₂ => rt S (K.andThen C₂) (D.andThen C₂)
 
+/-- The runtime term, or only `D` if every role has entered. -/
+def Chor.pending : Roles → Chor → Chor → Chor
+  | [], _, D => D
+  | S,  K, D => rt S K D
+
 /-! ## Semantics of choreographies -/
 
 inductive Label
@@ -112,10 +117,10 @@ inductive Step : Chor → Label → Chor → Prop
   /-- The first role enters a call `K`. In `rt S K D`, the roles in `S` have yet to enter `K`, and `D`
   is the current state of the unfolded call, followed by the rest of the choreography. -/
   | call : r ∈ ρ → K = .bind (.app ρ (.fn B) σ u) C →
-      Step K (.tau r) (.rt (Roles.without ρ r) K ((B.sub (u .: .fn B .: .var)).andThen C))
+      Step K (.tau r) (.pending (Roles.without ρ r) K ((B.sub (u .: .fn B .: .var)).andThen C))
   /-- Another role enters. -/
   | enter : r ∈ S →
-      Step (.rt S K D) (.tau r) (.rt (S.without r) K D)
+      Step (.rt S K D) (.tau r) (.pending (S.without r) K D)
   /-- Roles that have entered can proceed. -/
   | inside : Step D l D' → (∀ r ∈ l.roles, r ∉ S) →
       Step (.rt S K D) l (.rt S K D')

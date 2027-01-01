@@ -25,6 +25,7 @@ To check everything, run `lake build` in this directory.
 | $\Gamma; R \Vdash C : T$ | `RunTy Γ R C T` |
 | $\mathrm{WF}(C)$ | `Inv C`, in `Proofs.lean` |
 | derived bind | `C₁.andThen C₂` |
+| $\langle S : K\rangle\,D$ as the target of a step | `.pending S K D` |
 | $C[u/x]$ | `C.sub (u .: .var)` |
 
 The rules have the same names in the paper and in Lean, except that Local and Cast are `Step.op` and `Step.cond`, and N-Local is `Local.op`.

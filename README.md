@@ -10,7 +10,6 @@ The languages use a monadic style, where a choreography is a sequence of actions
 
 - `tex/` has the paper. It develops five languages, proves that endpoint projection is a strong bisimulation for each one, and compares them with prior work. `extra.tex` is the comparison chapter, and `main.tex` has the rest.
 - `lean/` has a Lean formalization of the minimal higher-order language in Chapter 5. The languages in the other chapters are not formalized. See [`lean/README.md`](lean/README.md) for the order to read the files.
-- `koc/` has a separate document about knowledge of choice. Chapter 1 has examples where multicast needs more messages than select and merge, or can't express the program at all. Chapter 2 has a smaller higher-order language that expresses all of the examples. `koc/lean/` has a Lean formalization of that language.
 
 ## Building
 

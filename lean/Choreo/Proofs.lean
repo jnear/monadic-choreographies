@@ -544,6 +544,14 @@ theorem enter_out (h : RunTy Γ R (.bind (.app ρ (.fn B) σ u) C) T) (hr : r �
 theorem mem_without {S : Roles} : q ∈ S.without r ↔ q ∈ S ∧ q ≠ r := by
   simp [Roles.without]
 
+/-- Leaving out the finished runtime term does not affect projection or typing. -/
+theorem proj_pending : (S : Roles) → (Chor.pending S K D).proj r = (Chor.rt S K D).proj r
+  | [] => by simp [Chor.pending, Chor.proj]
+  | _ :: _ => rfl
+theorem ty_pending (hK : RunTy Γ R K T) (hD : RunTy Γ R D T) : (S : Roles) → RunTy Γ R (.pending S K D) T
+  | [] => hD
+  | _ :: _ => .rt hK hD
+
 /-! ## The invariant on runtime terms
 
 In every reachable `rt S K D`, each role in `S` can enter `K`, and then it is at `D`. -/
@@ -552,6 +560,10 @@ def Inv : Chor → Prop
   | .ret _ _  => True
   | .bind _ C => Inv C
   | .rt S K D => Inv K ∧ Inv D ∧ ∀ q ∈ S, Local q (K.proj q) (.tau q) (D.proj q)
+
+theorem Inv.pending : {S : Roles} → Inv (.rt S K D) → Inv (.pending S K D)
+  | [], h => h.2.1
+  | _ :: _, h => h
 
 /-- Traversals preserve the invariant if they act on each projection as a substitution. -/
 theorem Inv.trav {k : Kit Val α} (p : ∀ s r, ∃ t, ∀ C : Chor, (C.trav k s).proj r = (C.proj r).sub t) :
@@ -629,7 +641,7 @@ theorem complete (h : RunTy Γ R C T) (i : Inv C) (s : Step C l C') : C.net.Step
         simp only [Chor.proj, Act.proj, ite_eq_right e, ite_eq_left hr]; exact .branch (Ne.symm e)
     · next hr => rw [Chor.erase h' hr, Chor.proj_none (by exact hr)]; rfl
   | @call r' ρ K B σ u C hr' e =>
-    subst e
+    subst e; rw [proj_pending]
     simp only [Label.roles, List.mem_singleton]
     split
     · next e => subst e; simpa [Chor.proj, mem_without] using enter_in h hr'
@@ -639,6 +651,7 @@ theorem complete (h : RunTy Γ R C T) (i : Inv C) (s : Step C l C') : C.net.Step
       · rfl
       · next hr => exact enter_out h hr
   | @enter r' S K D hr' =>
+    rw [proj_pending]
     simp only [Label.roles, List.mem_singleton]
     split
     · next e => subst e; simpa [Chor.proj, mem_without, hr'] using i.2.2 r hr'
@@ -666,8 +679,8 @@ theorem preservation (h : RunTy Γ R C T) (s : Step C l C') : RunTy Γ R C' T :=
     cases h with | bind hR hA hC => ?_
     cases hA with | cond _ h₁ h₂ => ?_
     exact Chor.ty_andThen (Chor.ty_mono (by split <;> assumption) hR) hC
-  | call _ e => subst e; exact .rt h (ty_unfold h)
-  | enter _ => cases h with | rt hK hD => exact .rt hK hD
+  | call _ e => subst e; exact ty_pending h (ty_unfold h) _
+  | enter _ => cases h with | rt hK hD => exact ty_pending hK hD _
   | inside _ _ ih => cases h with | rt hK hD => exact .rt hK (ih hD)
   | delay _ _ ih => cases h with | bind hR hA hC => exact .bind hR hA (ih hC)
 
@@ -680,8 +693,8 @@ theorem Inv.step (h : RunTy Γ R C T) (i : Inv C) (s : Step C l C') : Inv C' := 
     split
     · exact Inv.andThen h₁ i
     · exact Inv.andThen h₂ i
-  | call _ e => subst e; exact ⟨i, Inv.unfold h i, fun q hq => enter_in h (mem_without.1 hq).1⟩
-  | enter _ => exact ⟨i.1, i.2.1, fun q hq => i.2.2 q (mem_without.1 hq).1⟩
+  | call _ e => subst e; exact Inv.pending ⟨i, Inv.unfold h i, fun q hq => enter_in h (mem_without.1 hq).1⟩
+  | enter _ => exact Inv.pending ⟨i.1, i.2.1, fun q hq => i.2.2 q (mem_without.1 hq).1⟩
   | inside s hl ih =>
     cases h with | rt hK hD => ?_
     refine ⟨i.1, ih hD i.2.1, fun q hq => ?_⟩

@@ -94,12 +94,14 @@
   equivalence up to the unfolding of calls.
 
   All five languages use a monadic style. A choreography is a sequence of
-  actions $\bind{x}{A}{C}$ that ends in a return, which is the normal form of a
-  free monad. The first language has local computation and communication. The
-  next three add conditionals, first-order recursive functions, and higher-order
-  functions. Each new feature is a new kind of action that returns a value to
-  the rest of the choreography. The fifth language is a minimal version of the
-  fourth, with one sort of values and recursive functions of one argument. We
+  actions $\bind{x}{A}{C}$ that ends in a return, as in A-normal form. The first
+  language has local computation and communication. The next three add
+  conditionals, first-order recursive functions, and higher-order functions.
+  Each new feature is a new kind of action that returns a value to the rest of
+  the choreography. A conditional sends its guard to all of the roles in its
+  branches, in a single synchronous multicast. The fifth language is a minimal
+  version of the fourth, with one sort of values and recursive functions of one
+  argument. We
   mechanize the fifth language and its proofs in Lean. We chose the languages to
   keep the proofs short, and we justify each design decision by the proof
   obligation it removes.
@@ -147,9 +149,13 @@ of actions, each binding its result, ending in a return:
 \[
   C \;::=\; \cret{\pp.a} \;\mid\; \bind{x}{A}{C}.
 \]
-This is the normal form of the free monad over the actions. Communication,
-conditionals and function calls are all actions, and each one returns a value
-to the rest of the choreography. The rest of this introduction explains the
+Communication, conditionals and function calls are all actions, and each one
+returns a value to the rest of the choreography. This syntax is close to
+A-normal form~\cite{anf93}. The difference is that a conditional can be bound
+like any other action, instead of occurring only in tail position. The syntax is
+also the normal form of a free monad over the actions. The branches of a
+conditional are part of the action, so the actions of this monad can contain
+choreographies. The rest of this introduction explains the
 trade-offs made by prior languages, the benefits of the monadic style, and the
 structure of our proofs.
 
@@ -241,13 +247,22 @@ the exact correspondence (Remark~\ref{rem:c3-action}).
 independently, so a choreography must allow independent actions to run out of
 order. CC uses a congruence that swaps interactions, Chor$\lambda$ uses extra
 reduction rules and a rewriting relation, and $\lambda^\chi$ uses evaluation
-contexts indexed by sets of processes. Many of these rules exist to reach
-independent actions inside nested terms. Our choreographies are sequences of
-actions, so a single rule is enough to match the behavior of the network. The
-rule \rn{Delay} allows an action to run before the actions ahead of it when
-they have no roles in common. Chapter~\ref{ch:fun} adds a companion rule,
-\rn{Inside}, for calls in progress. This simplicity costs some concurrency, as
-we discuss below.
+contexts indexed by sets of processes. In our languages, a single rule is
+enough to match the behavior of the network. The rule \rn{Delay} allows an
+action to run before the actions ahead of it when they have no roles in common.
+Chapter~\ref{ch:fun} adds a companion rule, \rn{Inside}, for calls in progress.
+
+A single rule is enough for three reasons. First, our choreographies are
+sequences of actions. Many of the rules in prior languages exist to reach
+independent actions inside nested terms, and our syntax has no nested terms.
+Second, the multicast informs all of the roles in the branches of a conditional.
+In CC, Chor$\lambda$ and Pirouette, an uninformed role can act before the guard
+is evaluated, so these languages need a way to run an action inside both
+branches. Third, each role performs its own actions strictly in order.
+Chor$\lambda$ needs additional rules because it allows independent local
+computations at the same role to run early. The first reason only affects the
+form of a choreography, but the other two cost some concurrency, as we discuss
+below.
 
 \emph{Uniform extension.} Each new feature is a new kind of action. The bind
 and the \rn{Delay} rule stay the same throughout, and most of the proof of
@@ -418,7 +433,8 @@ can match the network step for step only if it has three properties:
 The following choices provide these properties.
 
 \begin{choice}[Actions are fused with bind]\label{cho:c1-fused}
-  The syntax is the normal form of the free monad, $\bind{x}{A}{C}$. Each action
+  The syntax is A-normal form~\cite{anf93}, $\bind{x}{A}{C}$, which is also the
+  normal form of the free monad over the actions. Each action
   is immediately followed by the continuation that binds its result. General
   bind is a derived operation on syntax (Definition~\ref{def:c1-bind}).
 
@@ -1207,8 +1223,9 @@ not involved in the conditional.
     C & ::= & \cret{\pp.a} \;\mid\; \bind{x}{A}{C} & \text{as in Chapter~\ref{ch:core}}
   \end{array}
   \]
-  We write $C_\ttrue=C_1$ and $C_\ffalse=C_2$, so $C_v$ is the branch selected by
-  the boolean $v$. The definition of derived bind (Definition~\ref{def:c1-bind})
+  We write $C_v$ for the branch selected by the value $v$, which is $C_1$ if
+  $v=\ttrue$ and $C_2$ otherwise. In particular, $C_\ttrue=C_1$ and
+  $C_\ffalse=C_2$. The definition of derived bind (Definition~\ref{def:c1-bind})
   does not change. It walks only the spine and does not enter branches.
 \end{definition}
 
@@ -1267,16 +1284,6 @@ Starting in Chapter~\ref{ch:fun}, $\roles{\cdot}$ is defined only for source
 choreographies, and the first claim applies only to them. The second claim then
 also covers calls (\S\ref{sec:c3-syntax}).
 
-Deadlock freedom needs one more assumption about the local language:
-\begin{description}[nosep,font=\normalfont\itshape]
-\item[(L3) Boolean guards.] Every value that occurs as the guard of a
-  conditional in a program, or that is substituted for its guard during
-  execution, is $\ttrue$ or $\ffalse$.
-\end{description}
-Any standard type system for the local language enforces (L3). Without it, a
-conditional with a non-boolean guard is stuck in both semantics. The bisimulation
-does not depend on this assumption.
-
 \section{Choreographic semantics}
 \label{sec:c2-sem}
 
@@ -1289,14 +1296,15 @@ We add a label for the multicast:
 The semantics consists of the rules of Figure~\ref{fig:c1-sem} and the rule
 \begin{mathpar}
   \inferrule*[right=\rn{Cast}]
-    {v\in\{\ttrue,\ffalse\} \\ A=\cif{\pp}{v}{C_\ttrue}{C_\ffalse} \\ Q=\rcv{A}}
+    {A=\cif{\pp}{v}{C_\ttrue}{C_\ffalse} \\ Q=\rcv{A}}
     {\bind{x}{A}{C} \lto{\castlbl{\pp}{v}{Q}} \mbind{C_v}{x}{C}}
 \end{mathpar}
 The sequential semantics $\seqto$ consists of \rn{Local}, \rn{Com} and
 \rn{Cast}.
 
 \rn{Cast} announces the guard to the receivers, and continues with the selected
-branch followed by the shared continuation. The \rn{Delay} rule does not change.
+branch followed by the shared continuation. Any value other than $\ttrue$ selects
+the second branch, so a conditional can fire whenever its guard is a value. The \rn{Delay} rule does not change.
 For a conditional, $\roles{A}$ includes the roles of both branches. A step of the
 continuation can therefore run before the conditional exactly when it involves none
 of the participants of the conditional. Nothing steps inside a branch
@@ -1311,7 +1319,7 @@ of the participants of the conditional. Nothing steps inside a branch
   \begin{array}{r@{\;\;}c@{\;\;}l@{\qquad}l}
     \pi & ::= & \cdots & \text{as in Definition~\ref{def:c1-net}}\\
         & \mid & x\leftarrow\sendbr{Q}{a}{P_1}{P_2}\,; & \text{multicast $a$ to $Q$ and branch on it}\\
-        & \mid & x\leftarrow\recvbr{\pp}{P_1}{P_2}\,; & \text{receive a boolean from $\pp$ and branch on it}
+        & \mid & x\leftarrow\recvbr{\pp}{P_1}{P_2}\,; & \text{receive a guard from $\pp$ and branch on it}
   \end{array}
   \]
   Network bind $\mbind{P_1}{x}{P_2}$ is defined by
@@ -1329,12 +1337,12 @@ of the participants of the conditional. Nothing steps inside a branch
 The network semantics consists of the rules of Figure~\ref{fig:c1-net} and
 \begin{mathpar}
   \inferrule*[right=\rn{N-Cast}]
-    {N(\pp) = x\leftarrow\sendbr{Q}{v}{P_\ttrue}{P_\ffalse}\,;\,P \\
-     v\in\{\ttrue,\ffalse\} \\\\
+    {N(\pp) = x\leftarrow\sendbr{Q}{v}{P_\ttrue}{P_\ffalse}\,;\,P \\\\
      N(\qq) = x_\qq\leftarrow\recvbr{\pp}{P^\qq_\ttrue}{P^\qq_\ffalse}\,;\,P^\qq \text{ for every } \qq\in Q}
     {N \lto{\castlbl{\pp}{v}{Q}}
      N[\pp\mapsto\mbind{P_v}{x}{P}][\qq\mapsto\mbind{P^\qq_v}{x_\qq}{P^\qq}]_{\qq\in Q}}
 \end{mathpar}
+As in a choreography, $P_v$ is $P_\ttrue$ if $v=\ttrue$, and $P_\ffalse$ otherwise.
 When $Q=\emptyset$, the rule describes a local conditional at $\pp$, so the
 network language does not need a separate construct for local branching. The
 sender and the receivers each bind the result of the branch to their own copy of
@@ -1460,13 +1468,13 @@ program of this role does not mention the result.
 \item \emph{Network inversion} (Lemma~\ref{lem:c1-inv}) gains two items:
   \begin{enumerate}[label=(\alph*),start=4,nosep]
   \item\label{it:c2-inv-cast} if $N(\rr)=x\leftarrow\sendbr{Q}{a}{P_\ttrue}{P_\ffalse}\,;\,P$,
-    then the rule is \rn{N-Cast}, $a$ is a value $v\in\{\ttrue,\ffalse\}$,
+    then the rule is \rn{N-Cast}, $a$ is a value $v$,
     $\ell=\castlbl{\rr}{v}{Q}$, every $\qq\in Q$ has a program
     $N(\qq)=x_\qq\leftarrow\recvbr{\rr}{P^\qq_\ttrue}{P^\qq_\ffalse}\,;\,P^\qq$,
     and $N'$ is as in the conclusion of \rn{N-Cast};
   \item\label{it:c2-inv-brecv} if $N(\rr)=x\leftarrow\recvbr{\pp}{P_\ttrue}{P_\ffalse}\,;\,P$,
     then the rule is \rn{N-Cast}, $N(\pp)=y\leftarrow\sendbr{Q}{v}{P'_\ttrue}{P'_\ffalse}\,;\,P'$
-    for some $Q\ni\rr$ and $v\in\{\ttrue,\ffalse\}$, and item
+    for some $Q\ni\rr$ and some value $v$, and item
     \ref{it:c2-inv-cast} applies to $\pp$.
   \end{enumerate}
   Each of the two new shapes occurs in exactly one position of one rule.
@@ -1502,7 +1510,7 @@ program of this role does not mention the result.
   step involves some $\rr\in\roles{A}=\{\pp\}\cup Q$. If $\rr=\pp$, then
   $\projn{C}(\pp)$ is a send-and-branch to $Q$ with guard $a$, and
   Lemma~\ref{lem:c1-inv}\ref{it:c2-inv-cast} (as extended above) gives that $a$ is a value
-  $v\in\{\ttrue,\ffalse\}$, $\ell=\castlbl{\pp}{v}{Q}$, and that the target is
+  $v$, $\ell=\castlbl{\pp}{v}{Q}$, and that the target is
   that of \rn{N-Cast}. If $\rr\in Q$, then $\projn{C}(\rr)$ is a
   receive-and-branch from $\pp$, and
   Lemma~\ref{lem:c1-inv}\ref{it:c2-inv-brecv} (as extended above) reduces to the previous case,
@@ -1522,13 +1530,12 @@ program of this role does not mention the result.
 \end{corollary}
 
 \begin{theorem}[Deadlock freedom]\label{thm:c2-df}
-  Assume (L2), (L3) and $\emptyset\vdash C:\sr$. Every network reachable from
+  Assume (L2) and $\emptyset\vdash C:\sr$. Every network reachable from
   $\projn{C}$ is either terminated or can step.
 \end{theorem}
 \begin{proof}
   The proof is the same as for Theorem~\ref{thm:c1-df}, with a new case for a head
-  conditional. Its guard is closed, so it is a value. By (L3) the value is a
-  boolean, so \rn{Cast} fires.
+  conditional. Its guard is closed, so it is a value, and \rn{Cast} fires.
 \end{proof}
 
 \paragraph{Confluence.}
@@ -1538,8 +1545,7 @@ head of $N(\rr)$ still determines the label of any step involving $\rr$. A
 send-and-branch at $\rr$ with guard $v$ requires the label $\castlbl{\rr}{v}{Q}$,
 and a receive-and-branch from $\pp$ requires the label determined by $N(\pp)$.
 
-Theorem~\ref{thm:c1-agree} also holds, with two changes. First, we assume (L3), to
-ensure that a run can stop only at a return. Second, the two branches of a
+Theorem~\ref{thm:c1-agree} also holds, with one change. The two branches of a
 conditional may have different numbers of actions, so statement~(1) becomes
 ``every maximal run is finite, and all maximal runs have the same length''. Runs
 are finite because each step strictly decreases the total number of actions,
@@ -2186,7 +2192,7 @@ existing ones.
 \end{proof}
 
 \begin{theorem}[Deadlock freedom]\label{thm:c3-df}
-  Assume (L2), (L3), $\emptyset\vdash C:\sr$ and $\WF(C)$. Every network
+  Assume (L2), $\emptyset\vdash C:\sr$ and $\WF(C)$. Every network
   reachable from $\projn{C}$ is either terminated or can step.
 \end{theorem}
 \begin{proof}
@@ -2200,7 +2206,7 @@ existing ones.
 
 \begin{remark}[Confluence]\label{rem:c3-diamond}
   The network lemmas of \S\ref{sec:c1-confluence} hold with \rn{N-Call}. A call at
-  the head of $N(\rr)$ requires the label $\tauat{\rr}$. Assume (L1)--(L3), and
+  the head of $N(\rr)$ requires the label $\tauat{\rr}$. Assume (L1) and (L2), and
   consider a closed, well-typed source program. If one maximal run is finite, then
   all maximal runs are finite. They have the same length, end in the same return,
   and show the same labels at each role.
@@ -2736,7 +2742,7 @@ $\rho.F(\vec\alpha)$ in the soundness proof. By inversion, the step is an
 \end{proof}
 
 \begin{theorem}[Deadlock freedom]\label{thm:c4-df}
-  Assume (L2), (L3), $\emptyset\vdash C:T$ and $\WF(C)$. Every network
+  Assume (L2), $\emptyset\vdash C:T$ and $\WF(C)$. Every network
   reachable from $\projn{C}$ is either terminated or can step.
 \end{theorem}
 \begin{proof}
@@ -2872,7 +2878,7 @@ they differ from the earlier chapters in several places (\S\ref{sec:c5-choices})
   true if it is nonzero.
 
   \emph{Proof saved.} There are no local expressions, so there is no second
-  notion of substitution or of free variables. Assumptions (L1)--(L3) hold by
+  notion of substitution or of free variables. Assumptions (L1) and (L2) hold by
   definition, and deadlock freedom needs no assumptions. The cost is that a
   larger local expression takes several binds, and that local computations
   cannot diverge. The proofs do not use any property of the integers.
@@ -2935,8 +2941,7 @@ they differ from the earlier chapters in several places (\S\ref{sec:c5-choices})
   local step $\tauat{\qq}$.
 
   \emph{Proof saved.} This condition replaces conditions (ii) and (iii) of Definition~\ref{def:c3-wf} and
-  the restriction of $K$ to calls. It is the condition needed by \rn{Enter}. The set $S$ may be empty, in which case
-  $\rt{\emptyset}{K}{D}$ behaves as $D$. Branches and bodies
+  the restriction of $K$ to calls. It is the condition needed by \rn{Enter}. Branches and bodies
   are source choreographies because they are well-typed, so no other restriction is needed.
 \end{choice}
 
@@ -3106,13 +3111,14 @@ Labels are those of Chapter~\ref{ch:cond}, with integers as values:
     {C\lto{\ell}C' \\ \roles{\ell}\cap\roles{A}=\emptyset}
     {\bind{x}{A}{C} \lto{\ell} \bind{x}{A}{C'}}
 \end{mathpar}
-\caption{Semantics of minimal choreographies.}
+\caption{Semantics of minimal choreographies. A target $\rt{\emptyset}{K}{D}$ stands for $D$.}
 \label{fig:c5-sem}
 \end{figure}
 
 Figure~\ref{fig:c5-sem} gives the semantics. These are the rules of
 Chapters~\ref{ch:core} to~\ref{ch:fun}, with \rn{Call} as in
 Chapter~\ref{ch:ho}. We write $C_u[u'/y,\,u/f]$ for simultaneous substitution.
+As in Chapter~\ref{ch:fun}, the runtime term disappears when the last role enters.
 \rn{Local}, \rn{Com} and \rn{Cast} fire only when the values they use are
 integers, and \rn{Call} only when $u$ is a function. A variable in function position works in the same way as in \S\ref{sec:c4-sem}. It
 is bound by an enclosing function, or by a pending bind whose action involves all
@@ -3374,7 +3380,8 @@ If $\Gamma;R\vdash C:T$ then $\WF(C)$, because $C$ has no runtime terms.
   \item \rn{Cast}: use Lemma~\ref{lem:c5-pbind}, and Lemma~\ref{lem:c5-erase}
     at the roles outside $\{\pp\}\cup Q$.
   \item \rn{Call}: use Lemma~\ref{lem:c5-unfold}.
-  \item \rn{Enter}: well-formedness provides the local step.
+  \item \rn{Enter}: well-formedness provides the local step. If this is the last
+    role to enter, then $\rt{\emptyset}{K}{D}$ and $D$ have the same projection.
   \item \rn{Inside}: use the induction hypothesis.
   \item \rn{Delay}: use the induction hypothesis and
     Lemma~\ref{lem:c5-local-steps}\ref{it:c5-ls-subst}.
@@ -3543,8 +3550,8 @@ steps:
     && \text{\rn{Inside}, \rn{Call}}\\
   &\lto{\tauat{\qq}}\;\lto{\tauat{\qq}} \rt{\{\rr\}}{C}{\rt{\{\rr\}}{D_1}{D_2}}
     && \text{\rn{Enter}; \rn{Inside}, \rn{Enter}}\\
-  &\lto{\tauat{\rr}}\;\lto{\tauat{\rr}} \rt{\emptyset}{C}{\rt{\emptyset}{D_1}{D_2}}
-    && \text{\rn{Enter}; \rn{Inside}, \rn{Enter}}
+  &\lto{\tauat{\rr}}\;\lto{\tauat{\rr}} D_2
+    && \text{\rn{Enter}, twice}
 \end{align*}
 where
 \[
@@ -3561,7 +3568,7 @@ runtime terms are well-formed. Roles $\qq$ and $\rr$ have entered neither term, 
 the inner term projects at these roles in the same way as $D_1$. Entering $C$ takes
 these roles to their projections of $D_1$, as required for the
 outer term. Entering $D_1$ takes them to their projections of $D_2$, as required for
-the inner term. The last term behaves as $D_2$. As in
+the inner term. When $\rr$ enters, both runtime terms disappear. As in
 \S\ref{sec:c3-example}, $\pp$ may instead run ahead and compute $y$ and $b$
 through both runtime terms before the others enter.
 
@@ -3720,6 +3727,12 @@ Mako Bates and Joseph~P. Near.
 \newblock We know {I} know you know; choreographic programming with
   multicast and multiply located values.
 \newblock arXiv:2403.05417, 2024.
+
+\bibitem{anf93}
+Cormac Flanagan, Amr Sabry, Bruce~F. Duba, and Matthias Felleisen.
+\newblock The essence of compiling with continuations.
+\newblock In \emph{Programming Language Design and Implementation (PLDI
+  1993)}, pages 237--247. ACM, 1993.
 
 \bibitem{shenkuper24}
 Gan Shen and Lindsey Kuper.
